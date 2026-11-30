@@ -11,9 +11,8 @@ import zipfile
 from pathlib import Path
 
 import duckdb
-import requests
 
-from cloud_state import GitHubState
+from cloud_state import GitHubState, request
 from src.prices.db import DB_PATH
 from src.dashboard import chart_export
 
@@ -32,8 +31,8 @@ def upload(archive: Path, gh: GitHubState | None = None):
         if a['name'] == 'charts-new.zip':
             gh.api('DELETE', f"/releases/assets/{a['id']}")
     with archive.open('rb') as f:
-        r = requests.post(f"https://uploads.github.com/repos/{gh.repo}/releases/{release['id']}/assets",
-                          params={'name': 'charts-new.zip'}, data=f, timeout=(30, 600),
+        r = request('POST', f"https://uploads.github.com/repos/{gh.repo}/releases/{release['id']}/assets",
+                    file=f, params={'name': 'charts-new.zip'}, timeout=(30, 600),
                           headers={'Authorization': f'Bearer {gh.token}', 'Content-Type': 'application/zip',
                                    'Content-Length': str(archive.stat().st_size)})
     if r.status_code != 201 or r.json().get('size') != archive.stat().st_size:

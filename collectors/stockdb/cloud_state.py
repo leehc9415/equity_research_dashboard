@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import tempfile
+import time
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -143,6 +144,21 @@ def load_kiwoom(archive: Path, con):
     return manifest
 
 
+def request(method, url, file=None, **kw):
+    """requests.request + 연결 단계 오류만 5·10·15초 뒤 재시도. 이 PC 는 절전 해제 직후 WinError 10014
+    (보안 프로그램 추정, 2026-12-01 차트 업로드 중단)로 연결이 간헐적으로 거절된다. HTTP 오류는 그대로 돌려준다."""
+    for attempt in range(4):
+        if file is not None:
+            file.seek(0)
+        try:
+            return requests.request(method, url, data=file, **kw)
+        except requests.ConnectionError:
+            if attempt == 3:
+                raise
+            print(f'  연결 오류 → {5 * (attempt + 1)}초 뒤 재시도 ({method} {url.split("?")[0]})', flush=True)
+            time.sleep(5 * (attempt + 1))
+
+
 class GitHubState:
     def __init__(self, repo=None, token=None):
         self.repo = repo or os.environ['GITHUB_REPOSITORY']
@@ -151,7 +167,7 @@ class GitHubState:
         self.token = (token or os.environ['GH_TOKEN']).strip()   # 붙여 넣은 토큰의 공백·줄바꿈 (2026-11-26 업로드 실패)
 
     def api(self, method, path, body=None, missing_ok=False):
-        response = requests.request(method, f'https://api.github.com/repos/{self.repo}{path}',
+        response = request(method, f'https://api.github.com/repos/{self.repo}{path}',
             headers={'Authorization': f'Bearer {self.token}', 'Accept': 'application/vnd.github+json',
                      'X-GitHub-Api-Version': '2026-03-10'}, json=body, timeout=60)
         if missing_ok and response.status_code == 404:
@@ -186,7 +202,7 @@ class GitHubState:
         # Fail loudly on a corrupt latest state; silently falling back could lose history.
         asset = candidates[0]
         archive.parent.mkdir(parents=True, exist_ok=True)
-        with requests.get(asset['browser_download_url'], stream=True, timeout=(20, 180)) as response:
+        with request('GET', asset['browser_download_url'], stream=True, timeout=(20, 180)) as response:
             response.raise_for_status()
             with archive.open('wb') as file:
                 for block in response.iter_content(1024 * 1024):
@@ -215,7 +231,7 @@ class GitHubState:
             raise RuntimeError('A different snapshot already uses this name; refusing to overwrite it')
         url = f"https://uploads.github.com/repos/{self.repo}/releases/{release['id']}/assets"
         with archive.open('rb') as file:
-            response = requests.post(url, params={'name': name}, data=file,
+            response = request('POST', url, file=file, params={'name': name},
                 headers={'Authorization': f'Bearer {self.token}', 'Content-Type': 'application/zip',
                          'Content-Length': str(archive.stat().st_size)}, timeout=(30, 600))
         if response.status_code != 201:

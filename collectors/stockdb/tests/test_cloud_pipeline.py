@@ -186,3 +186,19 @@ def test_each_side_keeps_the_other_sides_published_groups(tmp_path):
     keep_published_groups(tmp_path / 'cloud', tmp_path / 'published', KR_GROUPS)
     g = {x['id']: x['asof'] for x in read_assignment(tmp_path / 'cloud' / 'overview.js', prefix)['groups']}
     assert g == {'KR_SECTOR': '2026-11-26', 'US_SECTOR_ETF': '2026-11-27', 'MACRO': '2026-11-27'}
+
+
+def test_request_retries_connection_errors_and_rewinds_upload(monkeypatch):
+    import io
+    import requests
+    import cloud_state
+    calls = []
+    def fake(method, url, data=None, **kw):
+        calls.append(data.read())
+        if len(calls) < 3:
+            raise requests.ConnectionError('[WinError 10014]')
+        return 'ok'
+    monkeypatch.setattr(cloud_state.requests, 'request', fake)
+    monkeypatch.setattr(cloud_state.time, 'sleep', lambda s: None)
+    assert cloud_state.request('POST', 'https://x', file=io.BytesIO(b'zip')) == 'ok'
+    assert calls == [b'zip'] * 3

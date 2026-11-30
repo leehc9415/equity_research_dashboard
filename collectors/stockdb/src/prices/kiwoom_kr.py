@@ -108,8 +108,15 @@ class Kiwoom:
         key, secret = os.environ.get("KIWOOM_APPKEY"), os.environ.get("KIWOOM_SECRETKEY")
         if not key or not secret:
             raise RuntimeError("환경변수 KIWOOM_APPKEY, KIWOOM_SECRETKEY 를 설정하세요.")
-        r = requests.post(f"{BASE_URL}/oauth2/token", timeout=30, json={
-            "grant_type": "client_credentials", "appkey": key, "secretkey": secret})
+        for attempt in range(4):   # 연결 오류만 재시도 (call() 과 같은 이유)
+            try:
+                r = requests.post(f"{BASE_URL}/oauth2/token", timeout=30, json={
+                    "grant_type": "client_credentials", "appkey": key, "secretkey": secret})
+                break
+            except (requests.ConnectionError, requests.Timeout):
+                if attempt == 3:
+                    raise
+                time.sleep(5 * (attempt + 1))
         r.raise_for_status()
         j = r.json()
         if j.get("return_code") not in (None, 0) or not j.get("token"):
