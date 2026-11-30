@@ -69,5 +69,16 @@ jobs:
       - uses: actions/upload-pages-artifact@v4
         with:
           path: dashboard
-      - uses: actions/deploy-pages@v4
+      # Pages 배포가 GitHub 쪽 일시 오류(Fetching artifact metadata failed)로 자주 실패해서 한 번 더 시도한다
+      - uses: actions/deploy-pages@v5
+        id: deploy_first
+        continue-on-error: true
+      - name: Wait before retrying the Pages deployment
+        if: steps.deploy_first.outcome == 'failure'
+        run: sleep 45
+      - uses: actions/deploy-pages@v5
+        id: deploy_retry
+        if: steps.deploy_first.outcome == 'failure'
+      - name: Pages URL
         id: deployment
+        run: echo "page_url=${{ steps.deploy_first.outputs.page_url || steps.deploy_retry.outputs.page_url }}" >> "$GITHUB_OUTPUT"
