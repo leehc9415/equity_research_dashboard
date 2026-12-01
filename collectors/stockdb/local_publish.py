@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -20,7 +21,16 @@ DATA = 'dashboard/markets/data'
 
 def git(*args, check=True):
     print('$ git', *args, flush=True)
-    return subprocess.run(['git', '-C', str(REPO), *args], check=check, text=True, capture_output=not check)
+    # pull·fetch 는 이 PC 의 간헐적 연결 거절(2026-12-01 'Could not connect to server', cloud_state.request 참고)에 재시도
+    for attempt in range(4 if args[0] in ('pull', 'fetch') else 1):
+        if attempt:
+            time.sleep(5 * attempt)
+        r = subprocess.run(['git', '-C', str(REPO), *args], text=True, capture_output=not check)
+        if r.returncode == 0:
+            break
+    if check and r.returncode:
+        raise subprocess.CalledProcessError(r.returncode, ['git', *args])
+    return r
 
 
 def build(export_only=False):
