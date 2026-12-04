@@ -51,36 +51,42 @@
  },
  "2026-12-03|US_CLAIMS.icsa": {
   "actual": 181000.0,
-  "actualCaptured": "2026-12-04",
-  "captured": "2026-12-04T11:41:29+00:00",
+  "actualCaptured": "2026-12-05",
+  "captured": "2026-12-04T21:59:52+00:00",
   "forecast": 192000.0,
   "previous": "189K",
   "raw": "192K",
   "source": "ForexFactory"
  },
  "2026-12-04|US_NFP.ahe_mom": {
-  "captured": "2026-12-04T11:41:29+00:00",
+  "actual": 0.2,
+  "actualCaptured": "2026-12-05",
+  "captured": "2026-12-04T21:59:52+00:00",
   "forecast": 0.3,
   "previous": "0.4%",
   "raw": "0.3%",
   "source": "ForexFactory"
  },
  "2026-12-04|US_NFP.nfp": {
-  "captured": "2026-12-04T11:41:29+00:00",
+  "actual": -6000.0,
+  "actualCaptured": "2026-12-05",
+  "captured": "2026-12-04T21:59:52+00:00",
   "forecast": 92000.0,
   "previous": "165K",
   "raw": "92K",
   "source": "ForexFactory"
  },
  "2026-12-04|US_NFP.ur": {
-  "captured": "2026-12-04T11:41:29+00:00",
+  "actual": 4.0,
+  "actualCaptured": "2026-12-05",
+  "captured": "2026-12-04T21:59:52+00:00",
   "forecast": 4.1,
   "previous": "4.1%",
   "raw": "4.1%",
   "source": "ForexFactory"
  },
  "2026-12-04|US_UMICH.sentiment": {
-  "captured": "2026-12-04T11:41:29+00:00",
+  "captured": "2026-12-04T21:59:52+00:00",
   "forecast": 53.4,
   "previous": "51.0",
   "raw": "53.4",
