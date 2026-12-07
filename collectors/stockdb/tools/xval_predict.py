@@ -4,9 +4,9 @@
 시세는 키움 정규장(클라우드 DB v_prices_adj, source='kiwoom')만 쓴다. ETF도 같은 DB의 키움 일봉(수정주가).
 ETF↔종목 연결은 스탁이지 ETF 화면의 대표종목 5개(data/xval/etf/*.json 누적 합집합)만 쓴다(구성종목 전체 없음).
 
-1호 규칙 v1 (2026-11-28, 1호(구) 거래 361건 역산)
+1호 규칙 v2 (2026-11-28 v1, 1호(구) 거래 361건 역산 / 2026-12-07 v2: RS 1M 75→70 — 우리 RS 계산 오차를 감안해 러프하게)
   매수: 대표종목으로 담은 ETF 중 신호 G(종가>20일선 & 5일선>20일선)가 1개 이상 · 당일 상승 · 양봉 · 종가>20일선
-        · RS 1M ≥ 75 · 종가가 20일선 위로 올라온 지 20거래일 이내 · G ETF 중 가장 최근 20일선 돌파 ETF의 포지션 ≤ 10일
+        · RS 1M ≥ 70 · 종가가 20일선 위로 올라온 지 20거래일 이내 · G ETF 중 가장 최근 20일선 돌파 ETF의 포지션 ≤ 10일
         (재현 91%, 후보 하루 약 18개). 정렬: G ETF가 그날 직전 20일 최고 종가 돌파(etf_break20) → G ETF 수 → 거래대금
         (돌파 조건까지 걸면 재현 76%·하루 약 11개)
   매도: 손절 = 저가 ≤ 매수가×0.92 / 기준 ETF(그 종목 순위가 가장 높은 ETF, 같으면 포지션 짧은 것)가 그날 20일선 아래로 이탈
@@ -101,7 +101,7 @@ def predict(day):
         if not (c0 > p0 and c0 > o0 and c0 > ma20.at[d, cd]):
             continue
         r1 = rs.at[cd, "rs_1m"] if cd in rs.index else np.nan
-        if not r1 >= 75:
+        if not r1 >= 70:
             continue
         ab = above[cd].iloc[: i + 1].to_numpy()[::-1]
         days_above = int(np.argmin(ab)) if not ab.all() else len(ab)
@@ -165,7 +165,7 @@ def predict(day):
                          "value_eok": round(V.at[d, cd] / 1e8, 1)})
     buy2.sort(key=lambda x: -x["value_eok"])
 
-    res = {"date": day, "rules": "v1 (2026-11-28)", "momentum": {"buy_candidates": buy1}, "peak": {"buy_candidates": buy2}}
+    res = {"date": day, "rules": "v2 (2026-12-07: 1호 RS 1M 75→70)", "momentum": {"buy_candidates": buy1}, "peak": {"buy_candidates": buy2}}
     if prev:
         res["momentum"]["sell_pred"] = sells1(prev["momentum_observe"]["holdings"])
         res["peak"]["sell_pred"] = sells2(prev["peak"]["holdings"])
