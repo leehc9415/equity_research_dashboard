@@ -208,7 +208,9 @@ def load_indices(start: str) -> pd.DataFrame:
             continue
         d = d.reset_index().rename(columns={d.index.name or "index": "Date"})
         cutoff = _now_kst()
-        if cutoff.hour < 16:                     # 장중이면 오늘 봉 제외
+        # 오늘 봉은 종가 단일가(15:30) 뒤에만 쓴다. 16시 기준이면 15:40 실행에 오늘 지수가 없어 게시 검증 실패
+        # (2026-12-02·03). 수능일(16:30 마감)은 이 시각에 미확정이지만 그날은 정규장 일봉도 없어 게시되지 않는다
+        if cutoff.strftime("%H%M") < "1535":
             d = d[pd.to_datetime(d["Date"]) < cutoff.normalize()]
         frames.append(pd.DataFrame({
             "symbol_id": sym, "date": pd.to_datetime(d["Date"]).dt.date,
