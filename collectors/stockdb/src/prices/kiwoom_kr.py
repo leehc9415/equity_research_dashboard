@@ -521,6 +521,12 @@ def main():
         start = str((pd.Timestamp.today() - pd.Timedelta(days=a.days)).date())
         run(con, codes, venues, start, skip_done=False, job="kiwoom_daily", part=part)
     print(f"  prices_daily 동기화: {sync_prices_daily(con):,}행 (지표는 python -m src.indicators.build)")
+    if a.mode == "daily" and not codes:
+        try:
+            from src.prices import kiwoom_flows
+            kiwoom_flows.update(con)
+        except Exception as e:  # noqa: BLE001 - 수급은 부가 정보: 실패해도 시세 수집·게시는 계속
+            print(f"  [경고] 시장 수급 수집 실패: {e}")
     con.execute("CHECKPOINT")
     con.close()
 
