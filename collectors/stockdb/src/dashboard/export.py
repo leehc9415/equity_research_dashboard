@@ -234,6 +234,8 @@ def export(con=None, verbose: bool = True, kr: bool = True) -> dict:
         size["nh.js"] = _write_js(SITE / "data" / "nh.js", "DASH_NH", None, build_nh(con))   # 신고가 탭
         from .setup_export import build as build_setup
         size["setup.js"] = _write_js(SITE / "data" / "setup.js", "DASH_SETUP", None, build_setup(con))   # 차트 셋업 탭
+        from .home_export import build as build_home
+        size["home.js"] = _write_js(SITE / "data" / "home.js", "DASH_HOME", None, build_home(con))   # 홈 화면
 
     if own:
         con.close()
