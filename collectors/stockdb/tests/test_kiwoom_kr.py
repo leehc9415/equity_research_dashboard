@@ -2,6 +2,8 @@
 
     python -m pytest -q tests/test_kiwoom_kr.py
 """
+from datetime import datetime
+
 import duckdb
 import pytest
 
@@ -63,6 +65,26 @@ def test_sync_prices_daily():
     recompute_adj_factor(con, ["183300"])
     after = [r[0] for r in con.execute("SELECT adj_factor FROM prices_daily WHERE symbol_id='183300' ORDER BY date").fetchall()]
     assert after == pytest.approx(before)
+
+
+def test_sync_rewrites_only_changed_rows():
+    """다시 동기화해도 같은 값의 행은 다시 쓰지 않는다(fetched_at 유지). 바뀐 날만 교체하고, 키움 기간 안의 옛 행은 지운다."""
+    from src.prices.db import DDL as DB_DDL
+    from src.prices.kiwoom_kr import sync_prices_daily
+    con = duckdb.connect()
+    con.execute(DB_DDL)
+    con.execute(DDL)
+    upsert(con, parse_rows(ROWS, "183300", "KRX", "2026-08-01"))
+    con.execute("INSERT INTO prices_daily (symbol_id, date, close, source) VALUES ('183300', '2026-08-22', 9, 'naver')")
+    sync_prices_daily(con)
+    assert con.execute("SELECT count(*) FROM prices_daily WHERE date = '2026-08-22'").fetchone()[0] == 0  # 키움에 없는 날
+    con.execute("UPDATE prices_daily SET fetched_at = TIMESTAMP '2000-01-01'")
+    con.execute("UPDATE prices_kiwoom SET close = 25500 WHERE date = '2026-08-24'")
+    assert sync_prices_daily(con) == 4
+    got = dict(con.execute("""SELECT strftime(date, '%m%d'), year(fetched_at) FROM prices_daily
+                              WHERE symbol_id = '183300'""").fetchall())
+    assert got == {"0819": 2000, "0820": 2000, "0821": 2000, "0824": datetime.now().year}
+    assert con.execute("SELECT close FROM prices_daily WHERE date = '2026-08-24'").fetchone()[0] == 25500
 
 
 def test_adj_view():

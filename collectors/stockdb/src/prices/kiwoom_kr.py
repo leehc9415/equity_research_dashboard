@@ -454,19 +454,37 @@ FROM j;
 """
 
 
+# 이미 같은 값으로 들어 있는 행은 건드리지 않는다. 전부 지웠다 다시 넣으면 DuckDB 파일에 지운 행이 그대로 남아
+# 실행마다 수백 MB씩 커졌다(2026-12-08: 실제 670만 행, 파일 속 2억 2천만 행, 7.8GB → 압축 후 1.2GB).
+SYNC_COLS = ["open", "high", "low", "close", "ref_price", "adj_factor", "volume", "value", "value_is_est", "shares"]
+CHG_SQL = """
+CREATE OR REPLACE TEMP TABLE _chg AS
+SELECT s.symbol_id, s.date FROM _sync s
+LEFT JOIN prices_daily p ON p.symbol_id = s.symbol_id AND p.date = s.date
+WHERE p.symbol_id IS NULL OR p.source IS DISTINCT FROM 'kiwoom' OR """ + " OR ".join(
+    f"p.{c} IS DISTINCT FROM s.{c}" for c in SYNC_COLS) + ";"
+
+
 def sync_prices_daily(con) -> int:
-    """prices_kiwoom(KRX) 전체를 prices_daily(source='kiwoom')로 옮긴다.
-    키움이 가진 종목·기간의 기존 행(marcap·naver 등)은 지우고 바꾼다. 그 밖(상장폐지 종목 등)은 그대로."""
+    """prices_kiwoom(KRX) 전체를 prices_daily(source='kiwoom')로 맞춘다.
+    키움이 가진 종목·기간의 기존 행(marcap·naver 등)은 바꾸고, 그 기간에 키움에 없는 날은 지운다.
+    그 밖(상장폐지 종목 등)은 그대로. 값이 같은 행은 다시 쓰지 않는다."""
     con.execute(SYNC_SQL)
+    con.execute(CHG_SQL)
     con.execute("BEGIN")
     try:
+        # 키움 기간 안인데 키움에 없는 날(옛 marcap·naver 행) → 지움
         con.execute("""DELETE FROM prices_daily p USING
             (SELECT symbol_id, min(date) lo, max(date) hi FROM _sync GROUP BY 1) r
-            WHERE p.symbol_id = r.symbol_id AND p.date BETWEEN r.lo AND r.hi""")
+            WHERE p.symbol_id = r.symbol_id AND p.date BETWEEN r.lo AND r.hi
+              AND NOT EXISTS (SELECT 1 FROM _sync s WHERE s.symbol_id = p.symbol_id AND s.date = p.date)""")
+        con.execute("""DELETE FROM prices_daily p USING _chg c
+            WHERE p.symbol_id = c.symbol_id AND p.date = c.date""")
         con.execute("""INSERT INTO prices_daily (symbol_id, date, open, high, low, close, ref_price, adj_factor,
                 volume, value, value_is_est, mcap, shares, source, fetched_at)
-            SELECT symbol_id, date, open, high, low, close, ref_price, adj_factor, volume, value, value_is_est,
-                   close * shares, shares, 'kiwoom', now() FROM _sync""")
+            SELECT s.symbol_id, s.date, open, high, low, close, ref_price, adj_factor, volume, value, value_is_est,
+                   close * shares, shares, 'kiwoom', now() FROM _sync s JOIN _chg USING (symbol_id, date)""")
+        print(f"  prices_daily 바뀐 행 {con.execute('SELECT count(*) FROM _chg').fetchone()[0]:,}개")
         fb = con.execute("SELECT count(*) FROM _sync WHERE reg_fallback").fetchone()[0]
         if fb:   # 정규장 일봉을 못 받은 날 → 키움 일봉으로 대신 채움. 다음 실행이 REG 를 받으면 바뀐다
             print(f"  [경고] 정규장 일봉 없이 키움 일봉으로 채운 행 {fb:,}개")
@@ -475,7 +493,7 @@ def sync_prices_daily(con) -> int:
         con.execute("ROLLBACK")
         raise
     n = con.execute("SELECT count(*) FROM _sync").fetchone()[0]
-    con.execute("DROP TABLE _sync")
+    con.execute("DROP TABLE _sync; DROP TABLE _chg")
     return n
 
 
