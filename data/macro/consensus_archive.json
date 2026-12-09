@@ -93,35 +93,35 @@
   "source": "ForexFactory"
  },
  "2026-12-09|US_FOMC.rate": {
-  "captured": "2026-12-08T06:45:25+00:00",
+  "captured": "2026-12-09T00:41:28+00:00",
   "forecast": 4.25,
   "previous": "4.00%",
   "raw": "4.25%",
   "source": "ForexFactory"
  },
  "2026-12-10|US_CLAIMS.icsa": {
-  "captured": "2026-12-08T06:45:25+00:00",
+  "captured": "2026-12-09T00:41:28+00:00",
   "forecast": 192000.0,
   "previous": "181K",
   "raw": "192K",
   "source": "ForexFactory"
  },
  "2026-12-10|US_CPI.core_mom": {
-  "captured": "2026-12-08T06:45:25+00:00",
+  "captured": "2026-12-09T00:41:28+00:00",
   "forecast": 0.2,
   "previous": "0.3%",
   "raw": "0.2%",
   "source": "ForexFactory"
  },
  "2026-12-10|US_CPI.headline_mom": {
-  "captured": "2026-12-08T06:45:25+00:00",
+  "captured": "2026-12-09T00:41:28+00:00",
   "forecast": -0.1,
   "previous": "0.4%",
   "raw": "-0.1%",
   "source": "ForexFactory"
  },
  "2026-12-10|US_CPI.headline_yoy": {
-  "captured": "2026-12-08T06:45:25+00:00",
+  "captured": "2026-12-09T00:41:28+00:00",
   "forecast": 3.7,
   "previous": "3.7%",
   "raw": "3.7%",
