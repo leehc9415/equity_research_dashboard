@@ -30,9 +30,9 @@ ROOT = Path(".")
 XV = ROOT / "data" / "xval"
 
 
-def cup_diag(hi, lo, c, t):
-    """setup_export._cup_eval(컵 v2)의 탈락 이유 (통과면 None)."""
-    return S._cup_eval(hi, lo, c, t)[1]
+def cup_diag(hi, lo, c, t, dates=None):
+    """setup_export._cup_eval(컵 v3)의 탈락 이유 (통과면 None)."""
+    return S._cup_eval(hi, lo, c, t, dates)[1]
 
 
 def cup_candidates(hi, lo, c, t):
@@ -78,6 +78,7 @@ def evaluate(con, day: str) -> dict:
     db0 = first.min()
     rs = con.execute("SELECT symbol_id code, rs, rs_1m, rs_3m, rs_6m, rs_12m FROM rs_daily WHERE date = ?", [d]).df().set_index("code")
     names = dict(con.execute("SELECT id, name FROM symbols").fetchall())
+    noreit = S.trend_excluded(con)
     out = {}
     for code, g in px.groupby("code", sort=False):
         if g["date"].iloc[-1] != d or len(g) < 6:
@@ -92,6 +93,7 @@ def evaluate(con, day: str) -> dict:
         ma50, ma150, ma200 = S._ma(c, 50)[t], S._ma(c, 150)[t], S._ma(c, 200)[t]
         ma200_1m = S._ma(c, 200)[t - 21] if t >= 221 else np.nan
         h52, l52 = h[max(0, t - 249):t + 1].max(), l[max(0, t - 249):t + 1].min()
+        h52p = h[max(0, t - 250):t].max() if t >= 1 else np.nan
         parts = {"상장 220일 이상": t >= 220, "종가>150일선": c[t] > ma150, "종가>200일선": c[t] > ma200, "150일선>200일선": ma150 > ma200,
                  "200일선 1개월 상승": ma200 > ma200_1m, "50일선>150·200일선": ma50 > ma150 and ma50 > ma200, "종가>50일선": c[t] > ma50,
                  "종가≥52주 저가×1.3": c[t] >= 1.3 * l52, "종가≥52주 고가×0.75": c[t] >= 0.75 * h52}
@@ -107,19 +109,26 @@ def evaluate(con, day: str) -> dict:
         f = failed_px + ([] if R >= 70 else [f"RS {R:.0f}<70"]) + ([] if R >= 75 else [f"RS {R:.0f}<75"]) \
             + ([] if R1 >= 75 else [f"RS1M {R1:.0f}<75"]) + ([] if c[t] >= 0.80 * h52 else [f"52주 고점 대비 {info['gap52']:.1f}% (<−20%)"])
         why["lead"] = f
-        # trend
-        why["trend"] = failed_px + ([] if c[t] >= 0.8 * h52 else [f"52주 고점 대비 {info['gap52']:.1f}% (<−20%)"]) \
-            + ([] if c[t] <= 2 * l52 else [f"52주 저점 대비 +{info['upl']:.0f}% (>+100%)"])
-        # vcp
-        vf = failed_px + ([] if R >= 70 else [f"RS {R:.0f}<70"])
-        if not vf and not S._vcp(h, l, c, v, t):
+        # trend (setup_export._trend 와 같은 정의)
+        why["trend"] = failed_px + ([] if t >= 249 else ["상장 250일 미만"]) \
+            + ([] if c[t] >= 0.79 * h52p else [f"전일까지 52주 고점 대비 {(c[t] / h52p - 1) * 100:.1f}% (<−21%)"]) \
+            + ([] if 1.3 <= c[t] / l52 <= 2.5 else [f"52주 저점 대비 +{info['upl']:.0f}% (+30~150% 밖)"]) \
+            + ([] if c[t] <= 1.35 * ma50 else [f"종가/50일선 {c[t] / ma50:.2f} (>1.35)"]) \
+            + ([] if code not in noreit else ["리츠·외국주"])
+        # vcp (이평 정배열 + 52주 고가×0.8, RS 조건 없음)
+        ma_ok = t >= 220 and c[t] > ma50 and c[t] > ma150 and c[t] > ma200 and ma50 > ma150 and ma150 > ma200 and ma200 > ma200_1m
+        vf = ([] if ma_ok else ["이평 정배열 아님"]) + ([] if c[t] >= 0.8 * h52 else [f"52주 고점 대비 {info['gap52']:.1f}% (<−20%)"])
+        swing = S._swing_flags(h[max(0, t - 140):], l[max(0, t - 140):])
+        o140 = max(0, t - 140)
+        vc = S._vcp(h[o140:], l[o140:], c[o140:], v[o140:], t - o140, swing) if t >= 60 else None
+        if not vf and not vc:
             vf.append("수축 패턴·거래량 수축 불충족")
         why["vcp"] = vf
         # cup
         cf = []
         if not R >= 65: cf.append(f"RS {R:.0f}<65")
         if not cf:
-            r = cup_diag(h, l, c, t)
+            r = cup_diag(h, l, c, t, g["date"].to_numpy())
             if r: cf.append(r)
         why["cup"] = cf
         # htf (setup_export._htf 와 같은 정의)
@@ -131,16 +140,16 @@ def evaluate(con, day: str) -> dict:
                   "volc": v[t - 9:t + 1].mean() / vb if vb > 0 else np.nan, "rngc": rr[t - 9:t + 1].mean() / rb if rb > 0 else np.nan}
             why["htf"] = [x for x, ok in [(f"8주 상승률 {hf['up'] * 100:.0f}% (<50%)", hf["up"] >= 0.50), (f"고점 대비 {hf['pull'] * 100:.1f}% (>25%)", hf["pull"] <= 0.25),
                                          ("종가<50일선", c[t] > ma50),
-                                         (f"거래량 수축 {hf['volc']:.2f} (>1.10)", hf["volc"] <= 1.10), (f"고저폭 수축 {hf['rngc']:.2f} (>1.26)", hf["rngc"] <= 1.26),
+                                         (f"거래량 수축 {hf['volc']:.2f} (>1.10)", hf["volc"] <= 1.10), (f"고저폭 수축 {hf['rngc']:.2f} (>1.40)", hf["rngc"] <= 1.40),
                                          (f"RS {R:.0f}<80", R >= 80)] if not ok]
         else:
             why["htf"] = ["상장 70일 미만"]
         # ipo
         listed_new = first[code] > db0
-        if not listed_new or t > 250:
+        if not listed_new or t >= 250:
             why["ipo"] = ["상장 1년 초과 또는 DB 이전 상장"]
         else:
-            why["ipo"] = [] if S._ipo(o[0], c, l, t) else ["첫날 시가 아래에서 처음 도달 조건 불충족"]
+            why["ipo"] = [] if S._ipo(o[0], c, l, t) else ["첫날 시가 −10% 이탈 후 아래에서 시가 −7~0% 도달 조건 불충족"]
         info["why"] = why
         pre = {s_: int(not why[s_]) for s_ in MAP.values()}  # 유동성 기준 적용 전 통과 여부
         for s_, (cap, vmin, *rest) in S.LIQ.items():  # 셋업 정의의 유동성 기준 (시총, 20일 대금, 당일 대금)
@@ -154,7 +163,6 @@ def evaluate(con, day: str) -> dict:
         g3 = lambda k: float(rs.at[code, k]) if code in rs.index and pd.notna(rs.at[code, k]) else np.nan
         v10 = v[max(0, t - 9):t + 1].mean()
         rng = (h - l) / c
-        vc = S._vcp(h, l, c, v, t) if t >= 60 else None
         feat = {"code": code, "name": info["name"], "mcap": info["mcap"], "v20": info["v20"], "val0": val[t] / 1e8, "chg": c[t] / c[t - 1] - 1,
                 "rs": R, "rs1m": R1, "rs3m": g3("rs_3m"), "rs6m": g3("rs_6m"), "rs12m": g3("rs_12m"),
                 "g52": c[t] / h52, "upl": c[t] / l52, "bars": t + 1, "mtt_px": int(mtt_px),
