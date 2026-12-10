@@ -134,6 +134,10 @@ FROM bars_monthly b LEFT JOIN symbols s ON s.id = b.symbol_id;
 
 
 # --------------------------------------------------------------------------- 마스터 보강
+# 키움 ka10099 시장명 → symbols.subclass. 리츠·인프라펀드는 코스피 상장(RS 대상, README: 리츠 포함)
+KIWOOM_MARKET = {"거래소": "KOSPI", "리츠": "KOSPI", "인프라투자금융": "KOSPI", "코스닥": "KOSDAQ", "ETF": "ETF"}
+
+
 def register_all_kr(con) -> int:
     """유니버스 밖 종목·상장폐지 종목까지 이름을 등록 (origin='krx_all')."""
     frames = []
@@ -146,17 +150,26 @@ def register_all_kr(con) -> int:
             columns={"code": "Code", "name": "Name", "market": "Market"})
         l["Date"] = pd.Timestamp.today()
         frames.append(l[["Code", "Name", "Market", "Date"]])
+    # 키움 종목목록(매일 수집, kiwoom_kr.Kiwoom.listing) = 신규 상장·ETF 의 출처. marcap 저장소가 사라진 뒤
+    # (2026-11) 이것이 없으면 새로 상장한 종목이 symbols 에 안 들어가 RS·셋업(IPO 등) 판정에서 빠졌다.
+    if con.execute("SELECT count(*) FROM duckdb_tables() WHERE table_name = 'kiwoom_listing'").fetchone()[0]:
+        k = con.execute("""SELECT code AS "Code", arg_max(name, date) AS "Name", arg_max(market, date) AS "Market",
+                                  max(date)::TIMESTAMP AS "Date"
+                           FROM kiwoom_listing GROUP BY 1""").df()
+        k["Market"] = k["Market"].map(KIWOOM_MARKET).fillna(k["Market"])
+        frames.append(k)
     if not frames:
         return 0
     names = (pd.concat(frames).sort_values("Date").drop_duplicates("Code", keep="last"))
     names["Code"] = names["Code"].astype(str).str.zfill(6)
     names["Market"] = names["Market"].str.replace(" GLOBAL", "", regex=False)
+    names["Asset"] = names["Market"].map({"ETF": "etf"}).fillna("stock")
     con.register("_n", names)
     con.execute("DELETE FROM symbols WHERE origin = 'krx_all'")
     n = con.execute("""
         INSERT INTO symbols (id, market, asset_class, subclass, name, currency, unit, source,
                              ticker, active, origin)
-        SELECT n.Code, 'KR', 'stock', n.Market, n.Name, 'KRW', 'price', 'naver', n.Code,
+        SELECT n.Code, 'KR', n.Asset, n.Market, n.Name, 'KRW', 'price', 'naver', n.Code,
                TRUE, 'krx_all'
         FROM _n n
         WHERE n.Code NOT IN (SELECT id FROM symbols)
