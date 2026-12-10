@@ -4,7 +4,8 @@
 시세는 키움 정규장(클라우드 DB v_prices_adj, source='kiwoom')만 쓴다. ETF도 같은 DB의 키움 일봉(수정주가).
 ETF↔종목 연결은 스탁이지 ETF 화면의 대표종목 5개(data/xval/etf/*.json 누적 합집합)만 쓴다(구성종목 전체 없음).
 
-1호 규칙 v2 (2026-11-28 v1, 1호(구) 거래 361건 역산 / 2026-12-07 v2: RS 1M 75→70(우리 RS 계산 오차 감안), 양봉을 종가≥시가로 — 매수 402건 중 시가=종가 2건)
+1호 규칙 v3 (2026-11-28 v1, 1호(구) 거래 361건 역산 / 2026-12-07 v2: RS 1M 75→70(우리 RS 계산 오차 감안), 양봉을 종가≥시가로 — 매수 402건 중 시가=종가 2건
+                / 2026-12-11 v3: 전날 이미 보유 중인 종목은 후보에서 뺌 — 1호(구) 매수 428건 재분석, 하루 후보 약 21개·최근 구간 재현 92.5%)
   매수: 대표종목으로 담은 ETF 중 신호 G(종가>20일선 & 5일선>20일선)가 1개 이상 · 당일 상승 · 종가≥시가(양봉 또는 시가=종가) · 종가>20일선
         · RS 1M ≥ 70 · 종가가 20일선 위로 올라온 지 20거래일 이내 · G ETF 중 가장 최근 20일선 돌파 ETF의 포지션 ≤ 10일
         (재현 91%, 후보 하루 약 18개). 정렬: G ETF가 그날 직전 20일 최고 종가 돌파(etf_break20) → G ETF 수 → 거래대금
@@ -91,9 +92,18 @@ def predict(day):
     def etfs(name):
         return [(ecode[e], e, rk) for e, rk in mem.get(name, {}).items() if e in ecode and ecode[e] in E.columns]
 
-    # 1호 매수 후보
+    strat_f = XV / "strategy" / f"{day}.json"
+    strat = json.load(open(strat_f, encoding="utf-8")) if strat_f.exists() else None
+    prev = sorted(Path(XV / "strategy").glob("*.json"))
+    prev = [p for p in prev if p.stem < day]
+    prev = json.load(open(prev[-1], encoding="utf-8")) if prev else None
+    held1 = {h["name"] for h in prev["momentum_observe"]["holdings"]} if prev else set()
+
+    # 1호 매수 후보 (전날 보유 종목 제외)
     buy1 = []
     for name in mem:
+        if name in held1:
+            continue
         cd = name2code.get(name)
         if cd not in C.columns or not np.isfinite(C.at[d, cd]):
             continue
@@ -115,12 +125,6 @@ def predict(day):
         buy1.append({"code": cd, "name": name, "chg": round((c0 / p0 - 1) * 100, 2), "rs1m": float(r1), "days_above20": days_above,
                      "nG": len(G), "value_eok": round(V.at[d, cd] / 1e8, 1), "etf_break20": brk[:3]})
     buy1.sort(key=lambda x: (-bool(x["etf_break20"]), -x["nG"], -x["value_eok"]))
-
-    strat_f = XV / "strategy" / f"{day}.json"
-    strat = json.load(open(strat_f, encoding="utf-8")) if strat_f.exists() else None
-    prev = sorted(Path(XV / "strategy").glob("*.json"))
-    prev = [p for p in prev if p.stem < day]
-    prev = json.load(open(prev[-1], encoding="utf-8")) if prev else None
 
     def sells1(hold):
         out = []
@@ -165,7 +169,7 @@ def predict(day):
                          "value_eok": round(V.at[d, cd] / 1e8, 1)})
     buy2.sort(key=lambda x: -x["value_eok"])
 
-    res = {"date": day, "rules": "v2 (2026-12-07: 1호 RS 1M 75→70, 종가≥시가)", "momentum": {"buy_candidates": buy1}, "peak": {"buy_candidates": buy2}}
+    res = {"date": day, "rules": "v3 (2026-12-11: 1호 전날 보유 종목 후보 제외; v2 2026-12-07: RS 1M 75→70, 종가≥시가)", "momentum": {"buy_candidates": buy1}, "peak": {"buy_candidates": buy2}}
     if prev:
         res["momentum"]["sell_pred"] = sells1(prev["momentum_observe"]["holdings"])
         res["peak"]["sell_pred"] = sells2(prev["peak"]["holdings"])
