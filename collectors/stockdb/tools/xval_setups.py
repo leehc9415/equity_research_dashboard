@@ -141,7 +141,8 @@ def evaluate(con, day: str) -> dict:
             why["htf"] = [x for x, ok in [(f"8주 상승률 {hf['up'] * 100:.0f}% (<50%)", hf["up"] >= 0.50), (f"고점 대비 {hf['pull'] * 100:.1f}% (>25%)", hf["pull"] <= 0.25),
                                          ("종가<50일선", c[t] > ma50),
                                          (f"거래량 수축 {hf['volc']:.2f} (>1.10)", hf["volc"] <= 1.10), (f"고저폭 수축 {hf['rngc']:.2f} (>1.40)", hf["rngc"] <= 1.40),
-                                         (f"RS {R:.0f}<80", R >= 80)] if not ok]
+                                         (f"RS {R:.0f}<80", R >= 80), (f"52주 고점 대비 {info['gap52']:.1f}% (<−20%)", c[t] >= 0.8 * h52),
+                                         ("1년 내 거래정지 이력", not (v[max(0, t - 249):t + 1] <= 0).any())] if not ok]
         else:
             why["htf"] = ["상장 70일 미만"]
         # ipo
