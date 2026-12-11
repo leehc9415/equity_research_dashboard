@@ -70,14 +70,40 @@ SE_MEMBERS = ("SELECT code, 'SEL:' || se_l AS sector_id FROM se_sector_map "
               "UNION ALL SELECT code, 'SEM:' || se_m AS sector_id FROM se_sector_map")
 
 
-def load_se_map(con, path: Path = SE_CSV) -> int:
-    """스탁이지 분류(대·중분류) 매핑을 se_sector_map 테이블로 (매번 CSV 에서 다시 읽음)."""
-    df = pd.read_csv(path, dtype=str)
-    con.register("_se", df)
+def load_se_map(con, path: Path = SE_CSV, live: Path | None = None) -> int:
+    """스탁이지 분류(대·중분류) 매핑을 se_sector_map 테이블로 (매번 다시 읽음).
+    path = 레포 CSV(2026-10-02 구성). live = PC 데이터 폴더의 최신 스탁이지 분류(stockeasy-setup-xval 스킬이
+    매일 '종합 RS' 화면 대·중분류에서 받아 씀). live 에 있는 종목은 그 값이 이기고(재분류·신규상장),
+    없는 종목은 레포 CSV 값을 그대로 쓴다. src 열: live / repo."""
+    base = pd.read_csv(path, dtype=str)
+    live = live or LIVE_CSV()
+    if live.exists():
+        lv = pd.read_csv(live, dtype=str)[["code", "name", "se_l", "se_m"]].dropna(subset=["code"])
+        lv["code"] = lv["code"].str.zfill(6)
+    else:
+        lv = pd.DataFrame(columns=["code", "name", "se_l", "se_m"])
+    con.register("_se", base)
+    con.register("_lv", lv)
     con.execute("""CREATE OR REPLACE TABLE se_sector_map AS
-        SELECT code, name, wi26_l, wi26_m, se_l, se_m FROM _se""")
+        SELECT coalesce(b.code, l.code) AS code, coalesce(b.name, l.name) AS name, b.wi26_l, b.wi26_m,
+               coalesce(nullif(l.se_l, ''), b.se_l) AS se_l, coalesce(nullif(l.se_m, ''), b.se_m) AS se_m,
+               CASE WHEN nullif(l.se_l, '') IS NOT NULL THEN 'live' ELSE 'repo' END AS src
+        FROM _se b FULL JOIN _lv l ON l.code = b.code""")
     con.unregister("_se")
-    return len(df)
+    con.unregister("_lv")
+    try:   # 섹터 없는 RS 대상 종목 → 로그 (스킬이 아직 못 받은 신규상장)
+        miss = con.execute("""SELECT u.symbol_id FROM v_rs_universe u LEFT JOIN se_sector_map m ON m.code = u.symbol_id
+                              WHERE m.se_l IS NULL ORDER BY 1""").fetchall()
+        if miss:
+            print(f"  [섹터] 스탁이지 분류 없는 RS 대상 {len(miss)}종목: {', '.join(r[0] for r in miss[:15])}")
+    except Exception:  # noqa: BLE001 - 처음 실행 등 v_rs_universe 가 아직 없을 때
+        pass
+    return con.execute("SELECT count(*) FROM se_sector_map").fetchone()[0]
+
+
+def LIVE_CSV() -> Path:   # 데이터 폴더는 실행 때 정해짐(STOCKDB_DATA) → 함수로
+    from ..universe.config import DATA_DIR
+    return DATA_DIR / "universe" / "stockeasy_sectors_live.csv"
 
 
 def _build(con, members: str, source: str) -> int:
