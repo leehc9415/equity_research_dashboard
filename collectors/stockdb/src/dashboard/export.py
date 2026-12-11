@@ -242,6 +242,15 @@ def export(con=None, verbose: bool = True, kr: bool = True) -> dict:
             obj = {"sector": sec, "upjong": [[k, int(v)] for k, v in upj.items()], "cards": cards}
             size[f"kr_{sec}.js"] = _write_js(SITE / "data" / f"kr_{sec}.js", "DASH_SECTOR", sec, obj)
 
+        # 중분류 카드 (차트북 '중분류' 보기·대분류 상세 화면): 첫 화면이 무거워지지 않게 따로 불러온다
+        subs = members.groupby(["sector_id", "upjong"]).size()
+        sids = [f"SEM:{m}" for _, m in subs.index]
+        s_ser, s_lt = _load(con, sids), _latest(con, sids)
+        b3 = bench_3m(meta.loc["KR_SECTOR", "benchmark"])
+        sub_cards = [_card(f"SEM:{m}", s_ser.get(f"SEM:{m}"), s_lt.loc[f"SEM:{m}"] if f"SEM:{m}" in s_lt.index else None,
+                           b3, name=m, parent=sec, count=int(n)) for (sec, m), n in subs.items()]
+        size["kr_sub.js"] = _write_js(SITE / "data" / "kr_sub.js", "DASH_KR_SUB", None, {"cards": sub_cards})
+
         # RS 랭킹 탭 (섹터 RRG + 종목 RS 표)
         from .rs_export import build as build_rs_tab
         size["rs.js"] = _write_js(SITE / "data" / "rs.js", "DASH_RS", None, build_rs_tab(con))

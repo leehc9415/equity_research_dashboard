@@ -48,6 +48,7 @@ h2{font-size:18px;margin:4px 0}
 .card{background:var(--card);border-radius:12px;padding:10px 12px 8px;border:1.5px solid transparent;cursor:pointer;min-width:0}
 .card:hover{box-shadow:0 2px 10px rgba(0,0,0,.08)}
 .card.hl{border-color:var(--hl)}
+.card.sel{border-color:var(--ink)}
 .top{display:flex;align-items:baseline;gap:6px;min-width:0}
 .nm{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.02em}
 .tk{color:var(--sub);font-size:11px;white-space:nowrap}
@@ -365,6 +366,7 @@ function mountGrid(root, list){
     const card = e.target.closest(".card"); if (!card) return;
     const c = CARDS.get(card.dataset.id), bd = e.target.closest(".bd");
     if (bd){ cardTF.set(c.id, bd.dataset.tf); drawCard(card); return; }
+    if (c.parent){ location.hash = "#kr/" + c.parent + (SUBSEL === c.name ? "" : "/" + encodeURIComponent(c.name)); return; }
     if (c.sector){ location.hash = "#kr/" + c.sector; return; }
     if (c.link) window.open(c.link, "_blank", "noopener");
   };
@@ -378,24 +380,42 @@ function sortCards(list, key, dir=-1){
     return dir * (va - vb);
   });
 }
-function renderGroup(tab){
+// 중분류 카드 (data/kr_sub.js, 처음 필요할 때 불러옴)
+let SUBSEL = null;
+async function loadSub(){
+  if (window.DASH_KR_SUB) return true;
+  try { await loadScript(`data/kr_sub.js?v=${encodeURIComponent(D.generated || "")}`); return true; } catch { return false; }
+}
+const secName = id => ((D.groups.find(x => x.id === "KR_SECTOR") || {cards: []}).cards.find(c => c.sector === id) || {}).name || id;
+async function renderGroup(tab, view){
+  SUBSEL = null;
   const [, gid] = TABS.find(t => t[0] === tab);
   const g = D.groups.find(x => x.id === gid);
   if (!g){ $("#main").innerHTML = `<div class="empty">그룹 없음</div>`; return; }
-  const pinned = g.cards.filter(c => c.pinned).sort((a, b) => a.order - b.order);
-  let rest = g.cards.filter(c => !c.pinned);
+  let cards = g.cards, seg = "";
+  if (gid === "KR_SECTOR"){
+    if (view === "sub"){
+      if (!await loadSub()){ $("#main").innerHTML = `<div class="empty">중분류 데이터를 찾을 수 없습니다.</div>`; return; }
+      cards = [...g.cards.filter(c => c.pinned), ...window.DASH_KR_SUB.cards];
+    }
+    const nL = g.cards.filter(c => c.sector).length, nM = window.DASH_KR_SUB ? ` ${window.DASH_KR_SUB.cards.length}` : "";
+    seg = `<div class="tools"><span class="seg" id="kv"><button data-v="" class="${view ? "" : "on"}">대분류 ${nL}</button><button data-v="sub" class="${view ? "on" : ""}">중분류${nM}</button></span></div>`;
+  }
+  const pinned = cards.filter(c => c.pinned).sort((a, b) => a.order - b.order);
+  let rest = cards.filter(c => !c.pinned);
   rest = g.sort === "rel_3m_desc" ? sortCards(rest, "rel_3m") : rest.sort((a, b) => a.order - b.order);
   const bench = BENCH[g.benchmark] || g.benchmark;
-  const n = g.cards.filter(c => c.changed).length;
+  const n = cards.filter(c => c.changed).length;
   const note = (g.sort === "rel_3m_desc" ? `정렬: 3개월 상대수익률(${esc(bench)} 대비) · ` : "자산군 순서 · ")
     + (gid === "MACRO" ? "환율은 달러 기준(오르면 원·엔 약세), 금리는 수익률(%) 자체의 등락 · " : "")
     + `<b>주황 테두리</b> = 오늘 일·주·월 뱃지 중 하나가 바뀐 카드(${n}개) · 뱃지: 일 50일선 / 주 30주선 / 월 10개월선 위▲·아래▼ · 주황선: 일봉 ${D.ma.d}일선`
     + ` · 데이터 ${g.asof || "–"} 기준`;
-  const sub = c => c.sector ? `${c.count ?? ""}종목` : (c.ticker || "");
+  const sub = c => c.parent ? `${secName(c.parent)} · ${c.count}종목` : c.sector ? `${c.count ?? ""}종목` : (c.ticker || "");
   const html = pinned.map(c => cardHTML(c, g.pinned_footer.length ? g.pinned_footer : g.footer, sub(c))).join("")
     + rest.map(c => cardHTML(c, g.footer, sub(c))).join("");
-  $("#main").innerHTML = `<div class="note">${note}</div><div class="grid" id="grid">${html}</div>`;
-  mountGrid($("#grid"), g.cards);
+  $("#main").innerHTML = `${seg}<div class="note">${note}</div><div class="grid" id="grid">${html}</div>`;
+  mountGrid($("#grid"), cards);
+  if (seg) $("#kv").onclick = e => { const b = e.target.closest("button"); if (b) location.hash = "#kr" + (b.dataset.v ? "/sub" : ""); };
 }
 
 // 섹터 구성 종목 표
@@ -406,7 +426,7 @@ function loadScript(src){
   return new Promise((ok, no) => { const s = document.createElement("script");
     s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
 }
-async function renderSector(sec){
+async function renderSector(sec, subName){
   const g = D.groups.find(x => x.id === "KR_SECTOR");
   const sc = g && g.cards.find(c => c.sector === sec);
   if (!(window.DASH_SECTOR && window.DASH_SECTOR[sec])){
@@ -415,8 +435,11 @@ async function renderSector(sec){
     catch { $("#main").innerHTML = `<div class="empty">섹터 데이터를 찾을 수 없습니다.</div>`; return; }
   }
   const S = window.DASH_SECTOR[sec];
-  const tot = S.cards.reduce((a, c) => a + (c.mcap || 0), 0);
-  const rows = S.cards.map(c => ({...c, w: tot ? (c.mcap || 0) / tot : null}));
+  const subs = await loadSub() ? sortCards(window.DASH_KR_SUB.cards.filter(c => c.parent === sec), "rel_3m") : [];
+  SUBSEL = subName && subs.some(c => c.name === subName) ? subName : null;
+  const base = S.cards.filter(c => !SUBSEL || c.upjong === SUBSEL);   // 비중 = 선택한 중분류 안에서
+  const tot = base.reduce((a, c) => a + (c.mcap || 0), 0);
+  const rows = base.map(c => ({...c, w: tot ? (c.mcap || 0) / tot : null}));
   const wmax = Math.max(...rows.map(r => r.w || 0), 1e-9);
   const asof = S.cards.reduce((a, c) => c.date && c.date > a ? c.date : a, "");
   const draw = () => {
@@ -435,7 +458,7 @@ async function renderSector(sec){
       <td><span class="wbar"><i style="width:${r.w == null ? 0 : Math.max(2, r.w / wmax * 100)}%"></i></span>${r.w == null ? "–" : (r.w * 100).toFixed(1) + "%"}</td>
       ${pc(r.chg_1d)}${pc(r.ret_1m)}${pc(r.ret_3m)}<td>${r.rs ?? "–"}</td></tr>`).join("")
       || `<tr><td colspan="${SEC_COLS.length}" class="l"><div class="empty">검색 결과 없음</div></td></tr>`}</tbody>`;
-    $("#cnt").textContent = q ? `${list.length}/${S.cards.length}종목` : "";
+    $("#cnt").textContent = q ? `${list.length}/${rows.length}종목` : "";
     $("#sectbl").querySelectorAll("th").forEach(h => h.onclick = () => {
       const k = h.dataset.k; if (k === secSort) secDir = -secDir; else { secSort = k; secDir = ["name","upjong"].includes(k) ? 1 : -1; } draw(); });
     $("#sectbl").querySelectorAll("tbody tr[data-code]").forEach(tr => tr.onclick = () => { location.hash = "#sc/" + tr.dataset.code; });
@@ -444,12 +467,15 @@ async function renderSector(sec){
   $("#main").innerHTML = `
     <div class="tools"><button class="back" id="back">← 한국 업종</button>
       <h2>${esc(sc ? sc.name : sec)}</h2>
-      <span class="note" style="margin:0">${S.cards.length}종목 · 시총가중 (시총 300억↑)${idx}${asof ? ` · ${asof} 기준` : ""}</span></div>
-    <div class="note">세부 분류 — ${S.upjong.map(([u, n]) => `${esc(u)} ${n}`).join(" · ")}</div>
+      <span class="note" style="margin:0">${SUBSEL ? `${rows.length}/` : ""}${S.cards.length}종목 · 시총가중 (시총 300억↑)${idx}${asof ? ` · ${asof} 기준` : ""}</span></div>
+    ${subs.length ? `<div class="note">세부 분류 — 카드를 누르면 아래 표가 그 종목만 남습니다${SUBSEL ? ` · <b>${esc(SUBSEL)}</b> 선택됨(다시 누르면 전체)` : ""}</div>
+    <div class="grid" id="subgrid">${subs.map(c => cardHTML(c, ["ret_1m", "rel_3m"], `${c.count}종목`).replace('class="card ', `class="card ${c.name === SUBSEL ? "sel " : ""}`)).join("")}</div><div style="height:12px"></div>`
+      : `<div class="note">세부 분류 — ${S.upjong.map(([u, n]) => `${esc(u)} ${n}`).join(" · ")}</div>`}
     <div class="tools"><input id="q" placeholder="종목명·코드" value="${esc(secQuery)}" size="12">
       <span class="note" id="cnt" style="margin:0"></span><span class="note" style="margin:0 0 0 auto">제목을 누르면 정렬 · 종목을 누르면 종목차트</span></div>
     <div class="tw"><table class="t sectbl" id="sectbl"></table></div>`;
   $("#back").onclick = () => { location.hash = "#kr"; };
+  if (subs.length) mountGrid($("#subgrid"), subs);
   $("#q").oninput = e => { secQuery = e.target.value; draw(); };
   draw();
 }
@@ -1407,7 +1433,7 @@ async function renderHome(){
 }
 
 function route(){
-  const h = (location.hash || "#kr").slice(1), [tab, sec] = h.split("/");
+  const h = (location.hash || "#kr").slice(1), [tab, sec, sub3] = h.split("/");
   const mode = ["home", "rs", "nh", "cs", "sc"].includes(tab) ? tab : "chart";
   miniCleanup(); hmClean();
   try { if (window.parent !== window) window.parent.postMessage({type: "markets-page", page: mode === "chart" ? "kr" : mode}, "*"); } catch {}
@@ -1426,7 +1452,8 @@ function route(){
   }
   const t = TABS.find(x => x[0] === tab) ? tab : "kr";
   $("#tabs").innerHTML = TABS.map(([k, , l]) => `<button class="tab ${k===t?"on":""}" data-k="${k}">${l}</button>`).join("");
-  if (t === "kr" && sec) renderSector(decodeURIComponent(sec)); else renderGroup(t);
+  if (t === "kr" && sec === "sub") renderGroup(t, "sub");
+  else if (t === "kr" && sec) renderSector(decodeURIComponent(sec), sub3 ? decodeURIComponent(sub3) : null); else renderGroup(t);
   window.scrollTo(0, 0);
 }
 $("#tabs").onclick = e => { const b = e.target.closest(".tab"); if (b) location.hash = "#" + b.dataset.k; };

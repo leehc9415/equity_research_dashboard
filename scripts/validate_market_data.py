@@ -115,6 +115,12 @@ def validate_directory(directory=DEFAULT, baseline=None):
                 if not old_dates.keys() <= current.keys() or any(current[k] < v for k, v in old_dates.items()):
                     raise ValueError(f'Sector history disappeared or moved backwards: {sector}')
             total += len(detail['cards'])
+    sub = directory / 'kr_sub.js'   # 중분류 카드 (차트북 중분류 보기)
+    if sub.exists():
+        cards = read_assignment(sub, 'window.DASH_KR_SUB=')['cards']
+        validate_cards(cards)
+        if any(c.get('parent') not in sectors for c in cards):
+            raise ValueError('Sub-group card with unknown parent sector')
     if len(sectors) != 15:
         raise ValueError('Expected 15 Korean sector files')
     print(f'Market data valid: {len(groups)} groups / {len(sectors)} sectors / {total} stock cards')
