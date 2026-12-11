@@ -93,7 +93,7 @@ def validate_directory(directory=DEFAULT, baseline=None):
             raise ValueError(f"Incorrect group date: {group['id']}")
         old = old_groups.get(group['id'])
         if old:
-            old_dates = {c['id']: c['date'] for c in old['cards']}
+            old_dates = {c['id']: c['date'] for c in old['cards'] if not c['id'].startswith('KRSEC:')}  # KRSEC: = 2026-12-11 이전 업종 분류
             if not set(old_dates) <= ids or any(c['date'] < old_dates.get(c['id'], '') for c in group['cards']):
                 raise ValueError(f"Missing or backwards market cards: {group['id']}")
         for card in group['cards']:
@@ -115,8 +115,8 @@ def validate_directory(directory=DEFAULT, baseline=None):
                 if not old_dates.keys() <= current.keys() or any(current[k] < v for k, v in old_dates.items()):
                     raise ValueError(f'Sector history disappeared or moved backwards: {sector}')
             total += len(detail['cards'])
-    if len(sectors) != 21:
-        raise ValueError('Expected 21 Korean sector files')
+    if len(sectors) != 15:
+        raise ValueError('Expected 15 Korean sector files')
     print(f'Market data valid: {len(groups)} groups / {len(sectors)} sectors / {total} stock cards')
     return overview
 

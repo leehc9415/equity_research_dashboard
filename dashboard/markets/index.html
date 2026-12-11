@@ -399,7 +399,7 @@ function renderGroup(tab){
 }
 
 // 섹터 구성 종목 표
-const SEC_COLS = [["name","종목","l"],["upjong","네이버 업종","l upj"],["mcap","시총(억)",""],["w","비중",""],["chg_1d","당일",""],
+const SEC_COLS = [["name","종목","l"],["upjong","세부 분류","l upj"],["mcap","시총(억)",""],["w","비중",""],["chg_1d","당일",""],
   ["ret_1m","1개월",""],["ret_3m","3개월",""],["rs","RS",""]];
 let secSort = "mcap", secDir = -1, secQuery = "";
 function loadScript(src){
@@ -445,7 +445,7 @@ async function renderSector(sec){
     <div class="tools"><button class="back" id="back">← 한국 업종</button>
       <h2>${esc(sc ? sc.name : sec)}</h2>
       <span class="note" style="margin:0">${S.cards.length}종목 · 시총가중 (시총 300억↑)${idx}${asof ? ` · ${asof} 기준` : ""}</span></div>
-    <div class="note">포함 네이버 업종 — ${S.upjong.map(([u, n]) => `${esc(u)} ${n}`).join(" · ")}</div>
+    <div class="note">세부 분류 — ${S.upjong.map(([u, n]) => `${esc(u)} ${n}`).join(" · ")}</div>
     <div class="tools"><input id="q" placeholder="종목명·코드" value="${esc(secQuery)}" size="12">
       <span class="note" id="cnt" style="margin:0"></span><span class="note" style="margin:0 0 0 auto">제목을 누르면 정렬 · 종목을 누르면 종목차트</span></div>
     <div class="tw"><table class="t sectbl" id="sectbl"></table></div>`;

@@ -39,6 +39,12 @@ EPOCH = pd.Timestamp("2000-01-01")
 DAILY_YEARS = 2
 LINE_MA = {"d": 120, "w": 30, "m": 10}    # 차트 주황선 (일봉 120일선 / 30주선 / 10개월선)
 BADGE_MA = {"d": 50, "w": 30, "m": 10}    # 일·주·월 뱃지 기준
+MIN_MCAP = 3e10                           # 업종 구성 종목 표: 시총 300억 이상
+# 한국 업종 대분류 → 파일 이름용 영문 id (kr_<id>.js). 분류 CSV 에 새 대분류가 생기면 여기에 추가.
+KR_SECTOR_IDS = {"반도체": "semicon", "2차전지": "battery", "바이오": "bio", "IT/플랫폼": "it_platform",
+                 "소비재": "consumer", "화학/소재": "materials", "인프라": "infra", "자동차": "automotive",
+                 "기계": "machine", "K-컬처": "k_culture", "전력/에너지": "power_energy", "금융": "finance",
+                 "지주사": "holding", "조선/해운": "shipbuilding", "방산": "defense"}
 
 
 # --------------------------------------------------------------------------- 유틸
@@ -175,11 +181,22 @@ def export(con=None, verbose: bool = True, kr: bool = True) -> dict:
     grp = con.execute("""SELECT g.*, s.ticker, s.name AS sym_name, s.category, s.subclass, s.unit, s.asset_class
                          FROM groups g JOIN symbols s ON s.id = g.symbol_id
                          ORDER BY g.group_id, g.sort_order""").df()
-    members = con.execute("""SELECT code, name, market, sector_id, upjong FROM sector_map WHERE included""").df()
+    # 한국 업종 = se_sector_map 대분류(지수 'SEL:<대분류>'), 세부 분류 = 중분류
+    members = con.execute("""SELECT m.code, m.name, k.market, m.se_l, m.se_m AS upjong
+                             FROM se_sector_map m LEFT JOIN sector_map k ON k.code = m.code""").df()
+    members["sector_id"] = members["se_l"].map(KR_SECTOR_IDS)
+    if members["sector_id"].isna().any():
+        raise ValueError(f"영문 id 없는 업종: {sorted(set(members.loc[members['sector_id'].isna(), 'se_l']))}")
+    kr_sec = list(KR_SECTOR_IDS)
+    grp = pd.concat([grp[~grp["symbol_id"].str.startswith("KRSEC:")], pd.DataFrame(
+        {"group_id": "KR_SECTOR", "symbol_id": [f"SEL:{s}" for s in kr_sec], "display_name": [s.replace("/", "·") for s in kr_sec],
+         "sort_order": range(3, 3 + len(kr_sec)), "pinned": False, "ticker": None, "category": None, "subclass": None})],
+        ignore_index=True)
 
     ids = sorted(set(grp["symbol_id"]) | (set(members["code"]) if kr else set()))   # 해외 갱신은 개별 종목 시계열 불필요
     series = _load(con, ids)
     latest = _latest(con, ids)
+    members = members[members["code"].map(lambda c: c in latest.index and latest.loc[c, "mcap"] >= MIN_MCAP)]
 
     def bench_3m(b):
         return float(latest.loc[b, "ret_3m"]) if b and b in latest.index and pd.notna(latest.loc[b, "ret_3m"]) else None
@@ -194,14 +211,14 @@ def export(con=None, verbose: bool = True, kr: bool = True) -> dict:
         cards = []
         for _, r in grp[grp["group_id"] == gid].iterrows():
             sid = r["symbol_id"]
-            sec = sid.split(":", 1)[1] if sid.startswith("KRSEC:") else None
+            sec = KR_SECTOR_IDS[sid[4:]] if sid.startswith("SEL:") else None
             link = None
             if m["link_template"] and r["ticker"]:
                 link = m["link_template"].format(ticker=r["ticker"])
             elif gid == "MACRO" and r["ticker"]:
                 link = f"https://finance.yahoo.com/quote/{r['ticker']}"
             cards.append(_card(sid, series.get(sid), latest.loc[sid] if sid in latest.index else None, b3,
-                               name=r["display_name"].replace("-", "·"), ticker=r["ticker"],
+                               name=r["display_name"] if sid.startswith("SEL:") else r["display_name"].replace("-", "·"), ticker=r["ticker"],
                                pinned=bool(r["pinned"]), order=int(r["sort_order"]),
                                category=r["category"], subclass=r["subclass"],
                                sector=sec, count=sec_count.get(sec) if sec else None, link=link))
