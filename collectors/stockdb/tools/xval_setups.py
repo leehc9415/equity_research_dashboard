@@ -86,8 +86,6 @@ def evaluate(con, day: str) -> dict:
         o, h, l, c = (g[k].to_numpy(float) for k in ("open", "high", "low", "close"))
         v, val, mc = (g[k].to_numpy(float) for k in ("vol", "value", "mcap"))
         t = len(c) - 1
-        if v[t] <= 0:
-            continue
         R = float(rs.at[code, "rs"]) if code in rs.index and pd.notna(rs.at[code, "rs"]) else np.nan
         R1 = float(rs.at[code, "rs_1m"]) if code in rs.index and pd.notna(rs.at[code, "rs_1m"]) else np.nan
         ma50, ma150, ma200 = S._ma(c, 50)[t], S._ma(c, 150)[t], S._ma(c, 200)[t]
