@@ -138,7 +138,7 @@
  "2026-12-15|US_PPI.core_mom": {
   "actual": 0.4,
   "actualCaptured": "2026-12-17",
-  "captured": "2026-12-16T22:24:16+00:00",
+  "captured": "2026-12-16T22:50:07+00:00",
   "forecast": 0.2,
   "previous": "0.3%",
   "raw": "0.2%",
@@ -147,7 +147,7 @@
  "2026-12-15|US_PPI.headline_mom": {
   "actual": -0.1,
   "actualCaptured": "2026-12-17",
-  "captured": "2026-12-16T22:24:16+00:00",
+  "captured": "2026-12-16T22:50:07+00:00",
   "forecast": -0.1,
   "previous": "0.3%",
   "raw": "-0.1%",
@@ -156,7 +156,7 @@
  "2026-12-16|US_RETAIL.exauto_mom": {
   "actual": 0.0,
   "actualCaptured": "2026-12-17",
-  "captured": "2026-12-16T22:24:16+00:00",
+  "captured": "2026-12-16T22:50:07+00:00",
   "forecast": -0.1,
   "previous": "0.6%",
   "raw": "-0.1%",
@@ -165,21 +165,21 @@
  "2026-12-16|US_RETAIL.headline_mom": {
   "actual": 0.0,
   "actualCaptured": "2026-12-17",
-  "captured": "2026-12-16T22:24:16+00:00",
+  "captured": "2026-12-16T22:50:07+00:00",
   "forecast": 0.0,
   "previous": "0.2%",
   "raw": "0.0%",
   "source": "ForexFactory"
  },
  "2026-12-17|US_CLAIMS.icsa": {
-  "captured": "2026-12-16T22:24:16+00:00",
+  "captured": "2026-12-16T22:50:07+00:00",
   "forecast": 195000.0,
   "previous": "193K",
   "raw": "195K",
   "source": "ForexFactory"
  },
  "2026-12-17|US_PHILLY.index": {
-  "captured": "2026-12-16T22:24:16+00:00",
+  "captured": "2026-12-16T22:50:07+00:00",
   "forecast": 12.3,
   "previous": "6.3",
   "raw": "12.3",
