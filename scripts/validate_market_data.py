@@ -10,6 +10,7 @@ from pathlib import Path
 
 DEFAULT = Path(__file__).resolve().parents[1] / 'dashboard/markets/data'
 GROUPS = {'KR_SECTOR', 'US_SECTOR_ETF', 'MACRO'}
+MAX_SECTOR_LOSS = 5   # 업종 구성 종목이 한 번에 이 수(또는 20%) 넘게 빠지면 데이터 이상으로 본다
 
 
 def read_assignment(path, prefix):
@@ -112,8 +113,12 @@ def validate_directory(directory=DEFAULT, baseline=None):
                 previous = read_assignment(Path(baseline) / f'kr_{sector}.js', prefix)
                 old_dates = {c['id']: c['date'] for c in previous['cards']}
                 current = {c['id']: c['date'] for c in detail['cards']}
-                if not old_dates.keys() <= current.keys() or any(current[k] < v for k, v in old_dates.items()):
-                    raise ValueError(f'Sector history disappeared or moved backwards: {sector}')
+                # 구성 종목은 정상적으로 빠질 수 있다: 시총 300억 기준 아래로 내려감(2026-12-14 웰킵스하이텍),
+                # 스탁이지 재분류, 상장폐지. 남은 종목의 날짜가 뒤로 가거나 한꺼번에 많이 빠질 때만 막는다.
+                lost = old_dates.keys() - current.keys()
+                if len(lost) > max(MAX_SECTOR_LOSS, len(old_dates) // 5) or \
+                        any(current[k] < v for k, v in old_dates.items() if k in current):
+                    raise ValueError(f'Sector history disappeared or moved backwards: {sector} (빠진 종목 {len(lost)}개)')
             total += len(detail['cards'])
     sub = directory / 'kr_sub.js'   # 중분류 카드 (차트북 중분류 보기)
     if sub.exists():

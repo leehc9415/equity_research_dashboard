@@ -202,3 +202,41 @@ def test_request_retries_connection_errors_and_rewinds_upload(monkeypatch):
     monkeypatch.setattr(cloud_state.time, 'sleep', lambda s: None)
     assert cloud_state.request('POST', 'https://x', file=io.BytesIO(b'zip')) == 'ok'
     assert calls == [b'zip'] * 3
+
+
+def test_sector_members_may_leave_but_not_en_masse(tmp_path):
+    """업종 구성 종목은 시총 300억 아래로 내려가거나 재분류되면 빠질 수 있다. 남은 종목 날짜가 뒤로 가거나 한꺼번에 많이 빠지면 막는다."""
+    import shutil
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'scripts'))
+    from validate_market_data import read_assignment, validate_directory
+    published = Path(__file__).resolve().parents[3] / 'dashboard' / 'markets' / 'data'
+    old, new = tmp_path / 'old', tmp_path / 'new'
+    shutil.copytree(published, old)
+    shutil.copytree(published, new)
+    sector = next(c['sector'] for g in read_assignment(old / 'overview.js', 'window.DASH_OVERVIEW=')['groups']
+                  for c in g['cards'] if c.get('sector'))
+    prefix = f'window.DASH_SECTOR=window.DASH_SECTOR||{{}};window.DASH_SECTOR[{json.dumps(sector)}]='
+
+    def rewrite(cards):   # 업종 파일과 overview 의 종목 수를 함께 바꾼다
+        detail = read_assignment(old / f'kr_{sector}.js', prefix)
+        detail['cards'] = cards
+        (new / f'kr_{sector}.js').write_text(prefix + json.dumps(detail, ensure_ascii=False) + ';', encoding='utf-8')
+        ov = read_assignment(old / 'overview.js', 'window.DASH_OVERVIEW=')
+        for g in ov['groups']:
+            for c in g['cards']:
+                if c.get('sector') == sector:
+                    c['count'] = len(cards)
+        (new / 'overview.js').write_text('window.DASH_OVERVIEW=' + json.dumps(ov, ensure_ascii=False) + ';', encoding='utf-8')
+
+    cards = read_assignment(old / f'kr_{sector}.js', prefix)['cards']
+    assert len(cards) > 30
+    rewrite(cards[1:])                                    # 1종목 빠짐 → 통과
+    validate_directory(new, baseline=old)
+    rewrite(cards[len(cards) // 4:])                      # 25% 빠짐 → 실패
+    with pytest.raises(ValueError, match='disappeared'):
+        validate_directory(new, baseline=old)
+    back = [dict(c) for c in cards]
+    back[0]['date'] = '2000-01-03'                        # 남은 종목 날짜가 뒤로 → 실패
+    rewrite(back)
+    with pytest.raises(ValueError, match='disappeared'):
+        validate_directory(new, baseline=old)
