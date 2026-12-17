@@ -8,7 +8,7 @@ def _pp_series():
     h, l = np.maximum(o, c) * 1.003, np.minimum(o, c) * 0.997
     v = np.full(len(c), 1000.0)
     v[-11:-1] = [900, 1500, 800, 1400, 900, 1300, 800, 1200, 900, 1100]  # 하락일 최대 1500
-    v[-1] = 1600
+    v[-1] = 2200  # 50일 평균(약 1000)의 2배 이상
     return o, h, l, c, v
 
 
@@ -25,3 +25,10 @@ def test_pocket_needs_volume_over_down_days():
     v[-1] = 1400  # 하락일 최대(1500)보다 작음
     assert not _pocket(o, h, l, c, v)[0][-1]
     assert _pocket(o, h, l, c, v, need_vol=False)[0][-1]  # 비교 기준은 거래량 조건이 없음
+
+
+def test_pocket_needs_2x_50day_volume():
+    from src.dashboard.setup_export import _pocket
+    o, h, l, c, v = _pp_series()
+    v[-1] = 1600  # 하락일 최대(1500)는 넘지만 50일 평균의 2배 미만
+    assert not _pocket(o, h, l, c, v)[0][-1]

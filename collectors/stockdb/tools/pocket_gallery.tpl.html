@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>포켓피봇 눈 검증</title>
+<style>
+  :root { --bg:#f6f6f4; --card:#fff; --ink:#1d1d1f; --mute:#6b6b70; --line:#e3e3e0; --up:#d6453d; --dn:#2f6fd6;
+          --box:rgba(47,111,214,.10); --ok:#1f8a4c; --mid:#b7791f; --no:#c0392b; }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.5 -apple-system,"Segoe UI","Malgun Gothic",sans-serif }
+  header { position:sticky; top:0; z-index:5; background:rgba(246,246,244,.95); backdrop-filter:blur(6px); border-bottom:1px solid var(--line); padding:10px 20px }
+  h1 { font-size:17px; margin:0 0 6px }
+  .bar { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; color:var(--mute) }
+  .bar b { color:var(--ink) }
+  button, select { font:inherit; border:1px solid var(--line); background:#fff; border-radius:6px; padding:4px 10px; cursor:pointer; color:var(--ink) }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline:2px solid var(--dn); outline-offset:1px }
+  main { max-width:1180px; margin:0 auto; padding:16px 20px 80px; display:grid; grid-template-columns:repeat(auto-fill,minmax(540px,1fr)); gap:16px }
+  .help { max-width:1180px; margin:12px auto 0; padding:0 20px; color:var(--mute) }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px }
+  .card.active { border-color:var(--dn); box-shadow:0 0 0 1px var(--dn) }
+  .card.l-ok { border-left:4px solid var(--ok) } .card.l-mid { border-left:4px solid var(--mid) } .card.l-no { border-left:4px solid var(--no) }
+  .hd { display:flex; justify-content:space-between; gap:8px; align-items:baseline }
+  .hd .nm { font-weight:600 } .code { color:var(--mute); font-size:12px; margin-left:4px }
+  .meta { color:var(--mute); font-size:12.5px; margin:2px 0 6px }
+  .meta b { color:var(--ink); font-weight:600 }
+  .res { font-size:12.5px; margin-top:4px } .res[hidden], .chips[hidden] { display:none }
+  svg { width:100%; height:auto; display:block }
+  .acts { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; align-items:center }
+  .acts .lb.on[data-v=ok] { background:var(--ok); color:#fff; border-color:var(--ok) }
+  .acts .lb.on[data-v=mid] { background:var(--mid); color:#fff; border-color:var(--mid) }
+  .acts .lb.on[data-v=no] { background:var(--no); color:#fff; border-color:var(--no) }
+  .chips { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px }
+  .chip { font-size:12px; padding:2px 8px; border-radius:12px; color:var(--mute) }
+  .chip.on { background:#1d1d1f; color:#fff; border-color:#1d1d1f }
+  .memo { flex:1; min-width:140px; border:1px solid var(--line); border-radius:6px; padding:4px 8px; font:inherit; font-size:12.5px }
+  .lg { display:flex; flex-wrap:wrap; gap:12px; font-size:12px; color:var(--mute) }
+  .lg i { display:inline-block; width:16px; height:0; border-top:2px solid; vertical-align:middle; margin-right:4px }
+</style>
+</head>
+<body>
+<header>
+  <h1>포켓피봇 눈 검증</h1>
+  <div class="bar">
+    <span>판정 <b id="done">0</b> / <span id="tot"></span></span>
+    <span>맞다 <b id="cok">0</b> · 애매 <b id="cmid">0</b> · 아니다 <b id="cno">0</b> · 맞다 비율 <b id="rate">–</b></span>
+    <select id="flt"><option value="all">전체 보기</option><option value="todo">미판정만</option><option value="ok">맞다</option><option value="mid">애매</option><option value="no">아니다</option></select>
+    <label><input type="checkbox" id="showres" disabled> 신호 뒤 결과 보기 <span id="lock">(모두 판정하면 열림)</span></label>
+    <button id="csv">판정 CSV 내려받기</button>
+  </div>
+</header>
+<p class="help" id="help"></p>
+<div class="help lg">
+  <span><i style="border-color:#e08a1e"></i>10일선</span>
+  <span><i style="border-color:#1f8a4c"></i>50일선</span>
+  <span><i style="border-color:#aaa"></i>200일선</span>
+  <span>▲·파란 거래량 = 신호일 · 거래량 칸의 파란 상자 = 직전 10일, 빨간 막대·점선 = 그중 하락일 최대 거래량</span>
+</div>
+<main id="grid"></main>
+<script>
+const D = __DATA__;
+const KEY = "pocket_labels_v1_seed" + D.seed;
+const REASONS = ["10일선에서 너무 멂(늘어짐)", "추세·베이스가 안 좋음", "V자 반등", "쐐기(거래량 없이 밀려 올라감)", "거래량이 별 의미 없음", "지저분·변동성 큼", "기타"];
+const L = JSON.parse(localStorage.getItem(KEY) || "{}");
+const save = () => { localStorage.setItem(KEY, JSON.stringify(L)); stats(); };
+const id = c => c.code + "_" + c.date;
+const esc = s => String(s).replace(/[&<>"]/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch]));
+const fmt = v => v >= 1000 ? Math.round(v).toLocaleString() : (+v.toPrecision(4)).toLocaleString();
+let active = 0;
+
+document.getElementById("tot").textContent = D.cases.length;
+document.getElementById("help").textContent =
+  `전체 발생 ${D.total.toLocaleString()}건 중 무작위 ${D.cases.length}건 (seed ${D.seed}). ` +
+  "판정 기준: 차트만 보고 '모랄레스·캐처가 살 만한 포켓피봇인가'만 판단하세요 (돈이 됐는지는 보지 않기). " +
+  "단축키: 1 맞다(다음 카드로 이동) · 2 애매 · 3 아니다(이유를 고른 뒤 N 으로 다음 카드). 판정은 이 브라우저에 자동 저장됩니다.";
+
+function chart(c){
+  const W = 560, PH = 210, VH = 50, G = 6, n = c.ohlcv.length, bw = W / n;
+  const show = document.getElementById("showres").checked, last = show ? n - 1 : c.e;
+  const vis = c.ohlcv.slice(0, last + 1), fin = a => a.slice(0, last + 1).filter(v => v != null);
+  const hi = Math.max(...vis.map(b => b[1]), ...fin(c.ma10)), lo = Math.min(...vis.map(b => b[2]), ...fin(c.ma50));
+  const y = p => 6 + (PH - 12) * (hi - p) / ((hi - lo) || 1), x = i => bw * (i + .5);
+  const vmax = Math.max(...vis.map(b => b[4])) || 1, vy = v => PH + G + VH * (1 - v / vmax);
+  let s = `<svg viewBox="0 0 ${W} ${PH + G + VH}" role="img" aria-label="${esc(c.name)} 일봉 차트">`;
+  if (show && last > c.e) s += `<rect x="${x(c.e) + bw / 2}" y="0" width="${W - x(c.e) - bw / 2}" height="${PH + G + VH}" fill="rgba(0,0,0,.035)"/>`;
+  s += `<rect x="${x(c.e - 10) - bw / 2}" y="${PH + G}" width="${bw * 10}" height="${VH}" fill="var(--box)"/>`;
+  for (const [k, col] of [["ma200", "#aaa"], ["ma50", "#1f8a4c"], ["ma10", "#e08a1e"]]) {
+    const pts = c[k].slice(0, last + 1).map((v, i) => v == null || v < lo ? null : `${x(i).toFixed(1)},${y(v).toFixed(1)}`).filter(Boolean);
+    if (pts.length > 1) s += `<polyline points="${pts.join(" ")}" fill="none" stroke="${col}" stroke-width="1.2"/>`;
+  }
+  let dmax = 0, di = -1;
+  for (let i = c.e - 10; i < c.e; i++) if (i > 0 && c.ohlcv[i][3] < c.ohlcv[i - 1][3] && c.ohlcv[i][4] > dmax) { dmax = c.ohlcv[i][4]; di = i; }
+  vis.forEach(([o, h, l, cl, v], i) => {
+    const col = cl >= o ? "var(--up)" : "var(--dn)", X = x(i), w = Math.max(1, bw * .7);
+    s += `<line x1="${X}" x2="${X}" y1="${y(h)}" y2="${y(l)}" stroke="${col}"/>`;
+    s += `<rect x="${X - w / 2}" y="${Math.min(y(o), y(cl))}" width="${w}" height="${Math.max(1, Math.abs(y(o) - y(cl)))}" fill="${cl >= o ? "#fff" : col}" stroke="${col}"/>`;
+    s += `<rect x="${X - w / 2}" y="${vy(v)}" width="${w}" height="${PH + G + VH - vy(v)}" fill="${i === c.e ? "var(--dn)" : i === di ? "#c0392b" : "#c9c9c6"}"/>`;
+  });
+  if (di >= 0) s += `<line x1="${x(c.e - 10) - bw / 2}" x2="${x(c.e) + bw / 2}" y1="${vy(dmax)}" y2="${vy(dmax)}" stroke="#c0392b" stroke-dasharray="3 2"/>`;
+  s += `<path d="M${x(c.e) - 5} ${PH - 1} L${x(c.e) + 5} ${PH - 1} L${x(c.e)} ${PH - 9}Z" fill="var(--dn)"/>`;
+  s += `<text x="2" y="${PH - 2}" font-size="9" fill="#999">${c.dates[0]}</text><text x="${W - 2}" y="${PH - 2}" font-size="9" fill="#999" text-anchor="end">${c.dates[last]}</text>`;
+  return s + "</svg>";
+}
+
+function card(c, k){
+  const lab = L[id(c)] || {}, show = document.getElementById("showres").checked;
+  const sg = v => (v >= 0 ? "+" : "") + v.toFixed(1) + "%";
+  const res = `7주 규칙 매매 <b>${sg(c.rB)}</b> (${c.hB}일 보유 · ${c.xB}) · 20일 뒤 종가 ${c.r20 == null ? "미경과" : sg(c.r20)}`;
+  return `<article class="card ${lab.v ? "l-" + lab.v : ""} ${k === active ? "active" : ""}" data-k="${k}">
+    <div class="hd"><span><span class="nm">${esc(c.name)}</span><span class="code">${c.code}</span></span><span class="code">신호일 ${c.date} · 시총 ${c.mcap == null ? "–" : Math.round(c.mcap).toLocaleString() + "억"} · RS ${c.rs ?? "–"}</span></div>
+    <div class="meta">종류 <b>${c.kind === 10 ? "10일선" : "50일선 돌파"}</b> · 거래량 ÷ 하락일 최대 <b>${c.vmult.toFixed(1)}배</b> · 50일 평균 대비 <b>${c.vx.toFixed(1)}배</b> · 10일선 대비 <b>${c.d10 >= 0 ? "+" : ""}${c.d10.toFixed(1)}%</b></div>
+    ${chart(c)}
+    <div class="res" ${show ? "" : "hidden"}>${res}</div>
+    <div class="acts">
+      ${[["ok","맞다 (1)"],["mid","애매 (2)"],["no","아니다 (3)"]].map(([v, t]) => `<button class="lb ${lab.v === v ? "on" : ""}" data-v="${v}" aria-pressed="${lab.v === v}">${t}</button>`).join("")}
+      <input class="memo" placeholder="메모 (선택)" value="${esc(lab.memo || "")}" aria-label="메모">
+    </div>
+    <div class="chips" ${lab.v && lab.v !== "ok" ? "" : "hidden"}>${REASONS.map(r => `<button class="chip ${(lab.why || []).includes(r) ? "on" : ""}" aria-pressed="${(lab.why || []).includes(r)}">${r}</button>`).join("")}</div>
+  </article>`;
+}
+
+function list(){
+  const f = document.getElementById("flt").value;
+  return D.cases.map((c, k) => [c, k]).filter(([c]) => { const v = (L[id(c)] || {}).v; return f === "all" || (f === "todo" ? !v : v === f); });
+}
+function draw(){ document.getElementById("grid").innerHTML = list().map(([c, k]) => card(c, k)).join(""); stats(); }
+function redrawOne(k){ const el = document.querySelector(`.card[data-k="${k}"]`); if (el) el.outerHTML = card(D.cases[k], k); }
+function stats(){
+  const vs = D.cases.map(c => (L[id(c)] || {}).v).filter(Boolean), cnt = v => vs.filter(x => x === v).length;
+  document.getElementById("done").textContent = vs.length;
+  document.getElementById("cok").textContent = cnt("ok"); document.getElementById("cmid").textContent = cnt("mid"); document.getElementById("cno").textContent = cnt("no");
+  document.getElementById("rate").textContent = vs.length ? Math.round(100 * cnt("ok") / vs.length) + "%" : "–";
+  // 결과를 보면 판정이 끌려가므로, 표본을 전부 판정하기 전에는 돌파 뒤 결과를 잠근다
+  const sr = document.getElementById("showres"), open = vs.length === D.cases.length;
+  sr.disabled = !open; if (!open) sr.checked = false; document.getElementById("lock").hidden = open;
+}
+function setActive(k, scroll){
+  const prev = active; active = k; redrawOne(prev); redrawOne(k);
+  if (scroll) document.querySelector(`.card[data-k="${k}"]`)?.scrollIntoView({block: "center", behavior: "smooth"});
+}
+function label(k, v){
+  const c = D.cases[k], o = L[id(c)] || {};
+  L[id(c)] = {...o, v: o.v === v ? undefined : v}; save(); redrawOne(k);
+  if (L[id(c)].v === "ok") nextTodo(k);
+}
+function nextTodo(k){
+  { const nx = D.cases.findIndex((cc, j) => j > k && !(L[id(cc)] || {}).v); if (nx >= 0) setActive(nx, true); }
+}
+
+document.getElementById("grid").addEventListener("click", e => {
+  const cd = e.target.closest(".card"); if (!cd) return; const k = +cd.dataset.k;
+  if (e.target.classList.contains("lb")) return label(k, e.target.dataset.v);
+  if (e.target.classList.contains("chip")) {
+    const c = D.cases[k], o = L[id(c)] || {}, why = new Set(o.why || []), r = e.target.textContent;
+    why.has(r) ? why.delete(r) : why.add(r); L[id(c)] = {...o, why: [...why]}; save(); return redrawOne(k);
+  }
+  if (k !== active && !e.target.closest("input")) setActive(k, false);
+});
+document.getElementById("grid").addEventListener("change", e => {
+  if (!e.target.classList.contains("memo")) return;
+  const c = D.cases[+e.target.closest(".card").dataset.k]; L[id(c)] = {...(L[id(c)] || {}), memo: e.target.value}; save();
+});
+document.addEventListener("keydown", e => {
+  if (e.target.matches("input, textarea, select")) return;
+  const v = {"1": "ok", "2": "mid", "3": "no"}[e.key]; if (v) label(active, v);
+  if (e.key === "n" || e.key === "N") nextTodo(active);
+});
+document.getElementById("flt").onchange = draw;
+document.getElementById("showres").onchange = draw;
+document.getElementById("csv").onclick = () => {
+  const cols = ["code","name","date","label","reasons","memo","kind","vmult","vx","d10","mcap","rs","rB","hB","xB","r20"];
+  const q = v => v == null ? "" : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v;
+  const rows = D.cases.map(c => { const l = L[id(c)] || {};
+    return cols.map(k => q(k === "label" ? l.v : k === "reasons" ? (l.why || []).join("|") : k === "memo" ? l.memo : c[k])).join(","); });
+  const blob = new Blob(["﻿" + [cols.join(","), ...rows].join("\n")], {type: "text/csv"});
+  const a = Object.assign(document.createElement("a"), {href: URL.createObjectURL(blob), download: `pocket_labels_seed${D.seed}.csv`}); a.click();
+};
+draw();
+</script>
+</body>
+</html>
+
