@@ -975,8 +975,9 @@ const CS_COLS = {
   htf:   [["up","8주 상승률",v=>"+"+v.toFixed(0)+"%",-1],["pull","고점 대비",v=>"-"+v.toFixed(1)+"%",1],["age","고점 후",v=>v+"일",1],["volc","거래량 수축",v=>v.toFixed(2),1],["rngc","고저폭 수축",v=>v.toFixed(2),1],["peak","깃대 고점",v=>Math.round(v).toLocaleString(),0]],
   ipo:   [["days","상장 후",v=>v+"일",1],["open0","상장 첫날 시가",v=>Math.round(v).toLocaleString(),0],["low","상장 후 저점",v=>v.toFixed(0)+"%",0],["under","시가 아래 기간",v=>v+"일",0],["fday","첫 도달",v=>v===0?"오늘":v+"일 전",1],["vsopen","시가 대비",v=>(v>0?"+":"")+v.toFixed(1)+"%",0]],
   weekv: [["vx","5일 거래량 배수",v=>v.toFixed(1)+"배",-1],["r5","5일 수익률",v=>"+"+v.toFixed(1)+"%",-1]],
+  pocket: [["kind","종류",v=>v===10?"10일선":"50일선 돌파",0],["vmult","거래량 ÷ 하락일 최대",v=>v.toFixed(1)+"배",-1],["vx","거래량 50일 대비",v=>v.toFixed(1)+"배",-1],["d10","10일선 대비",v=>(v>=0?"+":"")+v.toFixed(1)+"%",1],["d50","50일선 대비",v=>(v>=0?"+":"")+v.toFixed(1)+"%",1]],
 };
-const CS_DEFSORT = {gap: ["vx",-1], lead: ["rs",-1], trend: ["upl",1], vcp: ["pgap",-1], cup: ["pgap",-1], htf: ["up",-1], ipo: ["days",1], weekv: ["vx",-1]};
+const CS_DEFSORT = {gap: ["vx",-1], lead: ["rs",-1], trend: ["upl",1], vcp: ["pgap",-1], cup: ["pgap",-1], htf: ["up",-1], ipo: ["days",1], weekv: ["vx",-1], pocket: ["vmult",-1]};
 let CS = null;
 
 async function renderCS(id){

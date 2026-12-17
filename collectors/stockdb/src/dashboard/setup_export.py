@@ -31,6 +31,8 @@
                               & 전일 종가 < 첫날 시가 & 오늘 종가가 첫날 시가의 93% 이상 100% 미만 (아래에서 시가 바로 밑까지 올라온 날)
                               (스탁이지 2건 재현·2024-09 이후 상장 188종목 24일 반증 0건, 2026-12-11)
   weekv  주봉 거래량 급증 상승 최근 5거래일 거래량 ≥ 직전 50일의 5일 평균 × 2 & 최근 5거래일 수익률 ≥ +5%
+  pocket 포켓피봇             모랄레스·캐처. 자세한 정의는 _pocket (원전에 없는 수치는 2026-12-18 초안)
+                              RS ≥ 70, 신호일부터 3거래일 동안 종가가 10일선 위면 유지
 
 MTT(미너비니 트렌드 템플릿) = 종가>150·200일선, 150일선>200일선, 200일선 1개월 상승, 50일선>150·200일선,
                              종가>50일선, 종가 ≥ 52주 저가×1.3, 종가 ≥ 52주 고가×0.75, RS ≥ 70
@@ -46,7 +48,7 @@ SPARK = 60
 
 # 셋업별 유동성 기준 (시총 억, 직전 20일 평균 거래대금 억, 당일 거래대금 억). 스탁이지 교차검증에서
 # '선 아래 종목을 스탁이지가 하나도 안 고른' 증거가 충분히 쌓인 셋업만 넣는다.
-LIQ = {"lead": (2000, 0, 40), "trend": (500, 0, 3), "cup": (200, 0, 0), "vcp": (1000, 3, 0), "htf": (300, 0, 0)}
+LIQ = {"lead": (2000, 0, 40), "trend": (500, 0, 3), "cup": (200, 0, 0), "vcp": (1000, 3, 0), "htf": (300, 0, 0), "pocket": (1000, 0, 20)}
 
 SETUPS = [
     ("gap", "거래량 동반 갭상승", "전일 고가 위로 갭을 띄우고 3% 이상 오르며 거래량이 50일 평균의 2배 이상"),
@@ -57,6 +59,7 @@ SETUPS = [
     ("htf", "HTF 급등 깃발", "8주 안에 50% 넘게 급등한 뒤 고점 대비 25% 이내에서 거래량·변동폭이 줄며 숨 고르는 종목 (RS 80·시총 300억 이상, 52주 고점 −20% 이내, 1년 내 거래정지 이력 없음)"),
     ("ipo", "IPO 셋업", "상장 1년 이내, 첫날 시가 −10% 아래까지 빠졌다가 아래에서 올라와 시가 바로 밑(−7% 이내)까지 다가온 종목"),
     ("weekv", "주봉 거래량 급증 상승", "최근 1주(5거래일) 거래량이 평소 2배 이상 터지며 5% 이상 상승"),
+    ("pocket", "포켓피봇", "상승 추세(200일선 상승·50일선 위) 속 10일선 근처에서(또는 50일선을 뚫고) 오르며, 거래량이 직전 10일 하락일 최대 거래량 이상 (V자·쐐기 뒤 제외, RS 70·시총 1,000억·당일 거래대금 20억 이상, 신호 후 3거래일·10일선 위일 때까지 표시)"),
 ]
 
 
@@ -330,6 +333,41 @@ def trend_excluded(con) -> set:
     return {r[0] for r in rows}
 
 
+def _pocket(o, h, l, c, v, need_vol: bool = True):
+    """포켓피봇(모랄레스·캐처) 전 기간 판정 → (신호 bool 배열, 지표 dict of 배열). 2026-12-18 초안.
+
+    원전: 오른 날 거래량 ≥ 직전 10거래일 하락일 거래량의 최대, 10일선 근처(또는 50일선을 뚫고 올라옴),
+          50일선 위, 장기 하락 추세 아님, V자·쐐기 뒤는 피함, 종가가 하루 범위 아래쪽 절반이면 경고.
+    수치(원전에 없어 우리가 정함): 10일선형 = 저가 ≤ 10일선×1.02 & 10일선 ≤ 종가 ≤ 10일선×1.05,
+          50일선형 = 전일 종가 < 전일 50일선 & 종가 ≥ 50일선. 추세 = 종가 > 200일선 & 200일선 > 21일 전.
+          V자 배제 = 오늘 종가 ≤ 직전 10일 최저가 × 1.15 (10일선형은 직전 10일 종가가 모두 50일선×0.97 이상도).
+          쐐기 배제 = 직전 5일 중 4일 이상 상승인데 그 5일 평균 거래량 < 직전 50일 평균.
+          캔들 = 종가가 하루 범위 위쪽 절반. 하락일이 10일 동안 없으면 제외. RS 는 부르는 쪽에서 건다.
+    need_vol=False 는 검증용 비교 기준(거래량 조건만 뺀 같은 자리).
+    """
+    s = lambda x: pd.Series(x)
+    pc = np.r_[np.nan, c[:-1]]
+    ma10, ma50, ma200 = _ma(c, 10), _ma(c, 50), _ma(c, 200)
+    dvol = np.where(c < pc, v, 0.0)
+    maxd = s(dvol).shift(1).rolling(10).max().to_numpy()
+    nd = s((c < pc).astype(float)).shift(1).rolling(10).sum().to_numpy()
+    v50 = s(v).shift(1).rolling(50).mean().to_numpy()
+    lo10 = s(l).shift(1).rolling(10).min().to_numpy()
+    r50min = s(c / ma50).shift(1).rolling(10).min().to_numpy()
+    up5 = s((c > pc).astype(float)).shift(1).rolling(5).sum().to_numpy()
+    v5 = s(v).shift(1).rolling(5).mean().to_numpy()
+    with np.errstate(invalid="ignore", divide="ignore"):
+        rng = np.where(h > l, (c - l) / (h - l), 0.0)
+        t10 = (l <= ma10 * 1.02) & (c >= ma10) & (c <= ma10 * 1.05) & (r50min >= 0.97)
+        t50 = (pc < np.r_[np.nan, ma50[:-1]]) & (c >= ma50)
+        sig = ((c > pc) & (nd >= 1) & (v > 0) & ((v >= maxd) | (not need_vol)) & (t10 | t50) & (c >= ma50)
+               & (c > ma200) & (ma200 > np.r_[np.full(21, np.nan), ma200[:-21]])
+               & (c <= lo10 * 1.15) & ~((up5 >= 4) & (v5 < v50)) & (rng >= 0.5))
+        m = {"kind": np.where(t10, 10, 50), "vmult": v / maxd, "d10": (c / ma10 - 1) * 100,
+             "d50": (c / ma50 - 1) * 100, "vx": v / v50}
+    return np.nan_to_num(sig, nan=0).astype(bool), m
+
+
 def _r(v, nd=1):
     return None if v is None or not np.isfinite(v) else round(float(v), nd)
 
@@ -374,6 +412,8 @@ def build(con) -> dict:
         idx = {dd: i for i, dd in enumerate(d)}
         flags = {k: [] for k in hits}
         info = {}
+        pp, ppm = _pocket(o, h, l, c, v)
+        ma10 = _ma(c, 10)
         for day in days:
             t = idx.get(day)
             # 거래량 0(거래정지)인 날도 판정한다 — 스탁이지도 마지막 가격으로 화면에 넣는다(2026-12-14 아시아나항공).
@@ -408,6 +448,13 @@ def build(con) -> dict:
                 res["weekv"] = (base5 > 0 and v5 >= 2 * base5 and r5 >= 0.05) and {"vx": v5 / base5, "r5": r5 * 100}
             else:
                 res["weekv"] = False
+            # 포켓피봇: 신호일(e)부터 3거래일 동안, 종가가 계속 10일선 위면 유지 → 연속 = 신호 후 경과일+1
+            res["pocket"] = False
+            if r_rs >= 70:
+                for e in (t, t - 1, t - 2):
+                    if e >= 220 and pp[e] and (c[e:t + 1] >= ma10[e:t + 1]).all():
+                        res["pocket"] = {k: round(float(ppm[k][e]), 2) for k in ppm}
+                        break
             for k, (cap, vmin, dmin) in LIQ.items():  # 셋업 정의에 포함된 유동성 기준 (값이 없으면 통과)
                 if res[k] and ((np.isfinite(mc_t) and mc_t < cap) or (np.isfinite(v20_t) and v20_t < vmin)
                               or (np.isfinite(val[t]) and val[t] / 1e8 < dmin)):
