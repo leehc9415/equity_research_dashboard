@@ -152,6 +152,8 @@ def evaluate(con, day: str) -> dict:
         info["why"] = why
         pre = {s_: int(not why[s_]) for s_ in MAP.values()}  # 유동성 기준 적용 전 통과 여부
         for s_, (cap, vmin, *rest) in S.LIQ.items():  # 셋업 정의의 유동성 기준 (시총, 20일 대금, 당일 대금)
+            if s_ not in why:  # 스탁이지 화면에 없는 대시보드 전용 셋업(포켓피봇 등)은 교차검증하지 않는다
+                continue
             dmin = rest[0] if rest else 0
             if info["mcap"] is not None and info["mcap"] < cap:
                 why[s_] = why[s_] + [f"시총 {info['mcap']:.0f}억<{cap}"]
