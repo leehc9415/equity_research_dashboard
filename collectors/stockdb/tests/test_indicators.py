@@ -55,10 +55,10 @@ def test_ma150_and_value_ma20(con):
                        "ORDER BY date LIMIT 1 OFFSET 18").fetchone()[0] is None    # 19일째: 아직 NULL
 
 
-def test_reit_in_rs_ranks_but_not_in_screen_universe(con):
+def test_reit_in_rs_ranks_and_screen_universe(con):
     con.execute("INSERT INTO symbols VALUES ('000110', 'KR', 'stock', 'KOSPI', '테스트리츠')")
     con.execute("INSERT INTO px SELECT '000110', date, close * 2, high, low, value, volume, adj_factor FROM px WHERE symbol_id = '000040'")
     build_rs(con, src="px", out="rs2", where="TRUE", ind="ind")
     rs = dict(con.execute("SELECT symbol_id, rs FROM rs2 WHERE date = (SELECT max(date) FROM rs2)").fetchall())
     assert rs["000110"] > 0 and rs["000010"] == 20                     # 리츠가 순위 모수에 들어가 1위 종목 수가 5개
-    assert con.execute("SELECT count(*) FROM v_rs_universe WHERE symbol_id = '000110'").fetchone()[0] == 0
+    assert con.execute("SELECT count(*) FROM v_rs_universe WHERE symbol_id = '000110'").fetchone()[0] == 1

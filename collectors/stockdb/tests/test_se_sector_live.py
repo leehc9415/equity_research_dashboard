@@ -29,8 +29,8 @@ def test_no_live_file(tmp_path):
     assert con.execute("SELECT src FROM se_sector_map").fetchone()[0] == "repo"
 
 
-def test_reit_rule_and_rs_universe_excludes_reit_infra_spac(tmp_path, capsys):
-    """리츠·인프라·뮤추얼펀드는 '금융 / 리츠/부동산' 섹터를 받고, RS 모수(v_rs_universe)에서는 리츠·인프라·스팩이 빠진다.
+def test_reit_rule_and_rs_universe_includes_reit_infra_excludes_fund_spac(tmp_path, capsys):
+    """리츠·인프라·뮤추얼펀드는 '금융 / 리츠/부동산' 섹터를 받고, RS 모수·화면 목록(v_rs_universe)에는 리츠·인프라가 들어가고 뮤추얼펀드·스팩은 빠진다.
     섹터 없음 경고는 현재 상장 종목만 센다."""
     from src.indicators.build import build_rs
     from src.prices.kiwoom_kr import DDL
@@ -50,7 +50,7 @@ def test_reit_rule_and_rs_universe_excludes_reit_infra_spac(tmp_path, capsys):
     con.execute("INSERT INTO symbols (id, market, asset_class, subclass, name) VALUES ('140910', 'KR', 'stock', 'KOSPI', '에이리츠')")
     con.execute("CREATE TABLE px AS SELECT '005930' AS symbol_id, DATE '2026-12-21' AS date, 1.0 AS close, FALSE AS mtt_px")
     build_rs(con, src="px", out="rs", where="TRUE", ind="px")
-    assert {r[0] for r in con.execute("SELECT symbol_id FROM v_rs_universe").fetchall()} == {"005930", "471800"}
+    assert {r[0] for r in con.execute("SELECT symbol_id FROM v_rs_universe").fetchall()} == {"005930", "471800", "293940", "088980", "140910"}
     load_se_map(con, repo, tmp_path / "missing.csv")
     got = {r[0]: r[1:] for r in con.execute("SELECT code, se_l, se_m, src FROM se_sector_map").fetchall()}
     assert got["293940"] == got["088980"] == got["094800"] == ("금융", "리츠/부동산", "rule")

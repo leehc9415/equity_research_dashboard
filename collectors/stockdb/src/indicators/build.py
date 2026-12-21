@@ -109,7 +109,7 @@ def _pct(x: str, n: str = "count(*)") -> str:
 
 def build_rs(con, src: str = "v_prices_adj", out: str = "rs_daily",
              where: str = "p.source IN ('marcap', 'naver', 'naver_fix', 'krx_cache', 'krx_daum', 'kiwoom')", ind: str = "ind_daily"):
-    """IBD 방식 상대강도(RS). 한국 코스피·코스닥 보통주(우선주·스팩·코넥스·리츠·인프라펀드 제외, v_rs_universe) 대상.
+    """IBD 방식 상대강도(RS). 한국 코스피·코스닥 보통주+ 리츠·인프라펀드(우선주·스팩·코넥스·뮤추얼펀드 제외, v_rs_universe) 대상.
 
       rs_1m / rs_3m / rs_6m / rs_12m
           = 21 / 63 / 126 / 252 거래일 수익률의 날짜별 전 종목 백분위(0~99).
@@ -131,29 +131,21 @@ def build_rs(con, src: str = "v_prices_adj", out: str = "rs_daily",
     from ..prices.kiwoom_kr import DDL as KIWOOM_DDL
     con.execute(KIWOOM_DDL)                    # v_rs_universe 가 kiwoom_listing(리츠 등 시장명)을 본다
     con.execute(f"""
--- RS 모수: 코스피·코스닥 보통주. 우선주(끝자리 0 아님)·스팩·리츠·인프라펀드·뮤추얼펀드는 아예 없는 셈 친다(2026-12-21).
--- 리츠 등은 키움 시장명(kiwoom_listing.market)으로, 키움 이전 상장폐지 리츠는 이름 끝 '리츠'로 가린다.
+-- RS 모수이자 화면 종목 목록: 코스피·코스닥 보통주 + 리츠·인프라펀드(스탁이지 RS 모수와 같게, 2026-12-22).
+-- 우선주(끝자리 0 아님)·스팩·뮤추얼펀드는 뺀다. 뮤추얼펀드는 키움 시장명(kiwoom_listing.market)으로 가린다.
 CREATE OR REPLACE VIEW v_rs_universe AS
 SELECT id AS symbol_id FROM symbols
 WHERE market = 'KR' AND asset_class = 'stock' AND subclass IN ('KOSPI', 'KOSDAQ')
   AND right(id, 1) = '0'
-  AND name NOT LIKE '%스팩%' AND name NOT LIKE '%기업인수목적%' AND name NOT LIKE '%리츠'
-  AND id NOT IN (SELECT code FROM kiwoom_listing WHERE market IN ('리츠', '인프라투자금융', '뮤추얼펀드'));
-
--- RS 순위 모수: 위 목록 + 리츠·인프라펀드(스탁이지 RS 모수와 같게, 2026-12-22 결정). 화면 종목 목록은 v_rs_universe 그대로.
-CREATE OR REPLACE VIEW v_rs_rank_universe AS
-SELECT symbol_id FROM v_rs_universe
-UNION
-SELECT id FROM symbols
-WHERE market = 'KR' AND asset_class = 'stock' AND subclass IN ('KOSPI', 'KOSDAQ') AND right(id, 1) = '0'
-  AND (name LIKE '%리츠' OR id IN (SELECT code FROM kiwoom_listing WHERE market IN ('리츠', '인프라투자금융')));
+  AND name NOT LIKE '%스팩%' AND name NOT LIKE '%기업인수목적%'
+  AND id NOT IN (SELECT code FROM kiwoom_listing WHERE market = '뮤추얼펀드');
 
 CREATE OR REPLACE TABLE {out} AS
 WITH b AS (
   SELECT p.symbol_id, p.date, p.close,
     first_value(p.close) OVER w AS c0,
     {lag_cols}
-  FROM {src} p JOIN v_rs_rank_universe u USING (symbol_id)
+  FROM {src} p JOIN v_rs_universe u USING (symbol_id)
   WHERE {where} AND p.close > 0
   WINDOW w AS (PARTITION BY p.symbol_id ORDER BY p.date)
 ),
