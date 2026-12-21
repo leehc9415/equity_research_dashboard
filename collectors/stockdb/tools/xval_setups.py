@@ -1,13 +1,15 @@
 """스탁이지 스크리너 결과 ↔ 우리 차트 셋업 교차검증.
 
-사용법 (stockDB 폴더에서):
-  PYTHONPATH=. python tools/xval_setups.py data/xval/stockeasy/2026-11-05.json [--db data/market.duckdb]
+두 단계로 나뉜다. 계산은 DB 가 있는 PC 한 곳에서만 하고(run_daily.bat), 클라우드 xval 스킬은 파일만 비교한다.
+  python tools/xval_setups.py compute [YYYY-MM-DD]     PC: DB 로 판정 (날짜 생략 = 최신 키움 종가일)
+  python tools/xval_setups.py compare data/xval/stockeasy/<날짜>.json    DB 없이 PC 판정과 스탁이지 화면 대조
+xval 폴더 = $STOCKDB_DATA/xval (없으면 collectors/stockdb/data/xval).
 
-입력  data/xval/stockeasy/<날짜>.json  — 스탁이지 스크리너 프리셋별 종목 (code 포함)
-출력  data/xval/ours/<날짜>.json         — 그날 우리 셋업 판정 결과 (시총·거래대금 필터 없이 전체)
-      data/xval/report/<날짜>.md         — 일치/누락/추가 종목과 누락 이유
-      data/xval/log.csv                   — 날짜·셋업·종목별 누적 기록 (같은 날짜를 다시 돌리면 덮어씀)
-      data/xval/features/<날짜>.csv.gz    — 그날 전 종목 판정용 수치 (누적 학습용, tools/xval_fit.py 가 읽음)
+compute 출력  xval/ours/<날짜>.json       — 그날 전 종목 셋업 판정과 탈락 이유 (시총·거래대금 필터 없이 전체)
+              xval/features/<날짜>.csv.gz — 그날 전 종목 판정용 수치 (누적 학습용, tools/xval_fit.py 가 읽음)
+compare 입력  xval/stockeasy/<날짜>.json  — 스탁이지 스크리너 프리셋별 종목 (code 포함) + 위 ours
+        출력  xval/report/<날짜>.md       — 일치/누락/추가 종목과 누락 이유
+              xval/log.csv                — 날짜·셋업·종목별 누적 기록 (같은 날짜를 다시 돌리면 덮어씀)
 
 비교 대상: 강세 선두↔lead, 추세 시작↔trend, 돌파 대기↔vcp, 컵위드핸들↔cup, HTF 급등 깃발↔htf, IPO 셋업↔ipo
 """
@@ -23,11 +25,11 @@ import numpy as np
 import pandas as pd
 
 from src.dashboard import setup_export as S
+from src.universe.config import DATA_DIR
 
 MAP = {"강세 선두": "lead", "추세 시작": "trend", "돌파 대기": "vcp", "컵위드핸들": "cup", "HTF 급등 깃발": "htf", "IPO 셋업": "ipo"}
 NAME = {v: k for k, v in MAP.items()}
-ROOT = Path(".")
-XV = ROOT / "data" / "xval"
+XV = DATA_DIR / "xval"
 
 
 def cup_diag(hi, lo, c, t, dates=None):
@@ -185,24 +187,32 @@ def evaluate(con, day: str) -> dict:
     return out
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("stockeasy_json")
-    ap.add_argument("--db", default="data/market.duckdb")
-    a = ap.parse_args()
-    se = json.load(open(a.stockeasy_json, encoding="utf-8"))
-    day = se["date"]
-    con = duckdb.connect(a.db, read_only=True)
-    ev = evaluate(con, day)
+def compute(day, db):
+    con = duckdb.connect(str(db), read_only=True)
+    day = day or str(con.execute("SELECT max(date) FROM prices_daily WHERE source = 'kiwoom'").fetchone()[0])
+    with np.errstate(invalid="ignore", divide="ignore"):   # 거래 없는 구간의 0/0 은 NaN 으로 둔다
+        ev = evaluate(con, day)
     if not ev:
-        raise SystemExit(f"DB에 {day} 키움 정규장 종가(source=kiwoom)가 없습니다. 클라우드 DB(cloud_state.py pull)를 다시 받으세요 — 다른 소스(KRX·네이버)는 쓰지 않습니다.")
+        raise SystemExit(f"DB에 {day} 키움 정규장 종가(source=kiwoom)가 없습니다 — 다른 소스(KRX·네이버)는 쓰지 않습니다.")
     (XV / "ours").mkdir(parents=True, exist_ok=True)
-    (XV / "report").mkdir(parents=True, exist_ok=True)
-    ours = {s: sorted(c for c, i in ev.items() if not i["why"][s]) for s in MAP.values()}
     (XV / "features").mkdir(parents=True, exist_ok=True)
+    ours = {s: sorted(c for c, i in ev.items() if not i["why"][s]) for s in MAP.values()}
     pd.DataFrame([i["feat"] for i in ev.values()]).to_csv(XV / "features" / f"{day}.csv.gz", index=False)
-    json.dump({"date": day, "setups": ours, "detail": {c: {k: v for k, v in i.items() if k != "feat"} for c, i in ev.items() if any(c in ours[s] for s in ours)}},
-              open(XV / "ours" / f"{day}.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1, default=float)
+    # detail 은 전 종목: compare 가 스탁이지에만 있는 종목의 탈락 이유를 DB 없이 읽는다
+    json.dump({"date": day, "setups": ours, "detail": {c: {k: v for k, v in i.items() if k != "feat"} for c, i in ev.items()}},
+              open(XV / "ours" / f"{day}.json", "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"), default=float)
+    print(f"ours {day}: " + ", ".join(f"{s} {len(v)}" for s, v in ours.items()))
+
+
+def compare(stockeasy_json):
+    se = json.load(open(stockeasy_json, encoding="utf-8"))
+    day = se["date"]
+    f = XV / "ours" / f"{day}.json"
+    if not f.exists():
+        raise SystemExit(f"PC 판정 파일 {f} 이 없습니다 — PC 일일 작업(run_daily.bat)이 그날 돌지 않았거나 실패했습니다.")
+    o = json.load(open(f, encoding="utf-8"))
+    ours, ev = o["setups"], o["detail"]
+    (XV / "report").mkdir(parents=True, exist_ok=True)
     fmt = lambda x: "–" if x is None or (isinstance(x, float) and not np.isfinite(x)) else f"{x:,.0f}"
     lines = [f"# 셋업 교차검증 {day}", "", "| 셋업 | 스탁이지 | 우리 | 일치 | 스탁이지만 | 우리만 | 재현율 |", "|---|---|---|---|---|---|---|"]
     detail, rows = [], []
@@ -243,6 +253,17 @@ def main():
         w.writerow(["date", "preset", "setup", "code", "name", "stockeasy", "ours", "why_missed", "mcap_eok", "value20_eok", "rs", "rs1m"])
         w.writerows(old + rows)
     print("\n".join(lines))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("compute")
+    c.add_argument("day", nargs="?")
+    c.add_argument("--db", default=DATA_DIR / "market.duckdb")
+    sub.add_parser("compare").add_argument("stockeasy_json")
+    a = ap.parse_args()
+    compute(a.day, a.db) if a.cmd == "compute" else compare(a.stockeasy_json)
 
 
 if __name__ == "__main__":

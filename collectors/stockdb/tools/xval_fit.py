@@ -1,8 +1,8 @@
 """누적 교차검증 데이터로 스탁이지 셋업 조건을 추정한다.
 
 사용법 (stockDB 폴더에서):  python tools/xval_fit.py
-입력  data/xval/stockeasy/*.json (스탁이지 결과)  +  data/xval/features/*.csv.gz (그날 전 종목 수치)
-출력  data/xval/fit/<마지막 날짜>.md
+입력  xval/stockeasy/*.json (스탁이지 결과)  +  data/xval/features/*.csv.gz (그날 전 종목 수치)
+출력  xval/fit/<마지막 날짜>.md
 
 방법 (셋업마다)
   1) 포함 범위: 지금까지 쌓인 스탁이지 종목 '전부'를 담는 가장 좁은 조건 (각 지표의 최소·최대, 항상 참인 조건)
@@ -16,12 +16,13 @@ from __future__ import annotations
 import glob
 import json
 import math
+import os
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-XV = Path("data/xval")
+XV = Path(os.environ.get("STOCKDB_DATA") or Path(__file__).resolve().parents[1] / "data") / "xval"
 PRESET = {"강세 선두": "lead", "추세 시작": "trend", "컵위드핸들": "cup", "HTF 급등 깃발": "htf", "돌파 대기": "vcp", "IPO 셋업": "ipo"}
 MTT_PARTS = ["상장 220일 이상", "종가>150일선", "종가>200일선", "150일선>200일선", "200일선 1개월 상승", "50일선>150·200일선",
              "종가>50일선", "종가≥52주 저가×1.3", "종가≥52주 고가×0.75"]
