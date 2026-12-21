@@ -27,11 +27,6 @@ SCHEMA = {1: V1_TABLES, 2: V1_TABLES + KIWOOM_V1, 3: TABLES}
 TAG = 'market-data-state'
 SEED = 'market-seed-v1.zip'
 STATE_NAME = re.compile(r'market-state-\d{8}T\d{6}Z-\d+-\d+\.zip')
-# Kiwoom raw tables collected on the PC (Kiwoom keys only work from registered IPs) and uploaded separately,
-# so the PC never overwrites cloud-collected history; the cloud loads them into its own state.
-KIWOOM_SCHEMA = 'kiwoom-2'
-KIWOOM_SCHEMAS = {'kiwoom-1': KIWOOM_V1, KIWOOM_SCHEMA: KIWOOM_TABLES}
-KIWOOM_NAME = re.compile(r'kiwoom-state-\d{8}T\d{6}Z\.zip')
 
 
 def sha256(path):
@@ -43,11 +38,9 @@ def sha256(path):
 
 
 def pack(db: Path, archive: Path, tables=TABLES):
-    """Read the original DB without modifying it; derived tables are rebuilt.
-    tables=KIWOOM_TABLES packs only the PC-collected Kiwoom tables (load_kiwoom)."""
+    """Read the original DB without modifying it; derived tables are rebuilt."""
     archive.parent.mkdir(parents=True, exist_ok=True)
-    version = 3 if tables == TABLES else KIWOOM_SCHEMA
-    manifest = {'schemaVersion': version, 'createdAt': datetime.now(timezone.utc).isoformat(), 'tables': {}}
+    manifest = {'schemaVersion': 3, 'createdAt': datetime.now(timezone.utc).isoformat(), 'tables': {}}
     with tempfile.TemporaryDirectory(dir=archive.parent) as tmp:
         with duckdb.connect(str(db), read_only=True) as con:
             con.execute("SET threads=2; SET memory_limit='4GB'")
@@ -126,27 +119,6 @@ def restore(archive: Path, db: Path):
     return manifest
 
 
-def load_kiwoom(archive: Path, con):
-    """Replace the Kiwoom tables of an open DB with a verified PC snapshot (all or nothing)."""
-    from src.prices.kiwoom_kr import DDL as KIWOOM_DDL
-    with tempfile.TemporaryDirectory(dir=archive.parent) as tmp:
-        manifest, tables = extract(archive, tmp, KIWOOM_SCHEMAS)   # kiwoom-1 (섹터 없음) 은 se_sector_live 를 그대로 둔다
-        con.execute(KIWOOM_DDL)
-        con.execute('BEGIN')
-        try:
-            for table in tables:
-                con.execute(f'DELETE FROM {table}')
-                con.execute(f'INSERT INTO {table} BY NAME SELECT * FROM read_parquet(?)', [str(Path(tmp) / f'{table}.parquet')])
-                if con.execute(f'SELECT count(*) FROM {table}').fetchone()[0] != manifest['tables'][table]['rows']:
-                    raise ValueError(f'Kiwoom snapshot row count mismatch: {table}')
-            con.execute('COMMIT')
-        except Exception:
-            con.execute('ROLLBACK')
-            raise
-    print('Loaded PC Kiwoom tables:', manifest['prices'], manifest['createdAt'])
-    return manifest
-
-
 def request(method, url, file=None, **kw):
     """requests.request + 연결 단계 오류만 5·10·15초 뒤 재시도. 이 PC 는 절전 해제 직후 WinError 10014
     (보안 프로그램 추정, 2026-12-01 차트 업로드 중단)로 연결이 간헐적으로 거절된다. HTTP 오류는 그대로 돌려준다."""
@@ -218,14 +190,11 @@ class GitHubState:
         print('Source asset:', asset['name'])
         return archive
 
-    def push(self, archive, seed=False, kiwoom=False):
+    def push(self, archive, seed=False):
         release = self.release(create=seed)
         assets = self.assets(release)
         stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
-        if kiwoom:
-            name, rotate = f'kiwoom-state-{stamp}.zip', KIWOOM_NAME
-        else:
-            name, rotate = SEED if seed else f"market-state-{stamp}-{os.environ.get('GITHUB_RUN_ID', '0')}-{os.environ.get('GITHUB_RUN_ATTEMPT', '1')}.zip", STATE_NAME
+        name, rotate = SEED if seed else f"market-state-{stamp}-{os.environ.get('GITHUB_RUN_ID', '0')}-{os.environ.get('GITHUB_RUN_ATTEMPT', '1')}.zip", STATE_NAME
         digest = 'sha256:' + sha256(archive)
         existing = next((a for a in assets if a['name'] == name), None)
         if existing:
@@ -254,8 +223,7 @@ class GitHubState:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['pack', 'restore', 'pull', 'push', 'push-kiwoom'],
-                        help='push-kiwoom: pack only the Kiwoom tables of --db and upload them (PC)')
+    parser.add_argument('action', choices=['pack', 'restore', 'pull', 'push'])
     parser.add_argument('--db', type=Path, default=ROOT / 'data/market.duckdb')
     parser.add_argument('--archive', type=Path, default=ROOT / 'data/market-state.zip')
     args = parser.parse_args()
@@ -265,9 +233,6 @@ def main():
         restore(args.archive, args.db)
     elif args.action == 'pull':
         GitHubState().pull(args.archive, args.db)
-    elif args.action == 'push-kiwoom':
-        pack(args.db, args.archive, KIWOOM_TABLES)
-        GitHubState().push(args.archive, kiwoom=True)
     else:
         GitHubState().push(args.archive)
 

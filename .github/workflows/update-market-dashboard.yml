@@ -1,5 +1,5 @@
 name: Update market dashboard
-run-name: "Update market dashboard · ${{ inputs.region || (endsWith(github.event.schedule, '1-5') && 'kr' || 'global') }}"
+run-name: "Update market dashboard · global"
 
 on:
   schedule:
@@ -9,21 +9,9 @@ on:
     - cron: '17 0 * * *'
     - cron: '7 1 * * *'
     - cron: '37 2 * * *'
-    # Korean (weekdays, ending in '1-5'): BACKUP only. The PC builds and pushes the Korean dashboard itself right
-    # after its 15:40 / 20:15 Kiwoom runs (collectors/stockdb/local_publish.py; Kiwoom keys only work from
-    # registered IPs). These slots rebuild from the PC's Kiwoom upload if the PC could not publish.
-    - cron: '7 7 * * 1-5'
-    - cron: '37 7 * * 1-5'
-    - cron: '7 8 * * 1-5'
-    - cron: '7 12 * * 1-5'
-    - cron: '7 13 * * 1-5'
+    # Korean groups are built and pushed only by the PC right after its 15:40 / 20:15 Kiwoom runs
+    # (collectors/stockdb/local_publish.py; Kiwoom keys only work from registered IPs). This workflow keeps them as published.
   workflow_dispatch:
-    inputs:
-      region:
-        description: Market to refresh
-        type: choice
-        options: [all, kr, global]
-        default: all
 
 permissions:
   contents: write
@@ -42,7 +30,7 @@ jobs:
     env:
       TZ: Asia/Seoul
       PYTHONUNBUFFERED: '1'
-      REGION: ${{ inputs.region || (endsWith(github.event.schedule, '1-5') && 'kr' || 'global') }}
+      REGION: global
     defaults:
       run:
         working-directory: collectors/stockdb
@@ -56,8 +44,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           today=$(TZ=Asia/Seoul date +%F)
-          if [ "$REGION" = kr ]; then at='15:40'; else at='08:30'; fi
-          since=$(date -u -d "TZ=\"Asia/Seoul\" $today $at" +%Y-%m-%dT%H:%M:%SZ)
+          since=$(date -u -d "TZ=\"Asia/Seoul\" $today 08:30" +%Y-%m-%dT%H:%M:%SZ)
           count=$(gh api "repos/${{ github.repository }}/actions/workflows/update-market-dashboard.yml/runs?status=success&created=>=$since&per_page=50" \
             --jq "[.workflow_runs[] | select(.id != ${{ github.run_id }}) | .display_title | select(test(\"· ($REGION|all)$\"))] | length")
           echo "Successful $REGION updates since $since: $count"
@@ -89,11 +76,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python cloud_update.py --region "$REGION"
-      - name: Publish stock chart data (release asset, not committed)
-        if: steps.guard.outputs.skip != 'true' && env.REGION != 'global'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python chart_publish.py
       - name: Save verified source state for the next run
         if: steps.guard.outputs.skip != 'true'
         env:

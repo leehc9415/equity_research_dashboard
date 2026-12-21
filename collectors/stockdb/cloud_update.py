@@ -17,7 +17,7 @@ import requests
 from src.prices.db import connect, upsert_prices, log_run, DB_PATH
 from src.prices import global_yf, naver_kr
 from src.prices.run_prices import run_kr
-from cloud_state import GitHubState, KIWOOM_NAME, load_kiwoom, pack
+from cloud_state import pack
 
 ROOT = Path(__file__).resolve().parent
 REPO_ROOT = ROOT.parents[1]
@@ -39,12 +39,6 @@ def validate_source(con, baseline):
         adj_factor IS NULL OR NOT isfinite(adj_factor) OR adj_factor<=0""").fetchone()[0]
     if invalid:
         raise ValueError(f'Invalid prices/adjustment factors: {invalid} rows')
-
-
-def load_pc_kiwoom(con):
-    """PC 가 올린 최신 키움 테이블(키움 키는 등록 IP 에서만 동작)을 받아 이 DB 의 키움 테이블을 바꾼다."""
-    archive = ROOT / 'data/kiwoom-state.zip'
-    load_kiwoom(GitHubState().download_latest(archive, KIWOOM_NAME), con)
 
 
 def validate_kr_collection(con):
@@ -236,25 +230,23 @@ def publish_export(con, destination=WEB_DATA, kr=True, local=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--region', choices=['kr', 'global', 'all'], default='all')
+    parser.add_argument('--region', choices=['kr', 'global'], default='global')
     parser.add_argument('--export-only', action='store_true', help='Rebuild a restored snapshot without network collection')
     parser.add_argument('--output', type=Path, default=WEB_DATA, help='Validated web export destination')
     parser.add_argument('--local', action='store_true',
                         help='PC: Korean region from the local DB (Kiwoom already collected), keep published global groups, no state pack')
     args = parser.parse_args()
-    if args.local and args.region != 'kr':
-        parser.error('--local only supports --region kr')
+    if args.local != (args.region == 'kr'):   # 키움 키는 등록 IP(PC)에서만 동작: 한국은 PC 만 만든다
+        parser.error('--region kr needs --local (PC), and --local only supports --region kr')
     con = connect(DB_PATH)
     try:
         con.execute("SET TimeZone='Asia/Seoul'" if args.local else "SET threads=2; SET memory_limit='4GB'; SET TimeZone='Asia/Seoul'")
         before = inventory(con)
         if not args.export_only:
-            if args.region in ('kr', 'all'):
-                if not args.local:
-                    load_pc_kiwoom(con)
+            if args.region == 'kr':
                 run_kr(con, None, collect=False)
                 validate_kr_collection(con)
-            if args.region in ('global', 'all'):
+            if args.region == 'global':
                 collect_global(con, before)
         validate_source(con, before)
         rebuild(con)
