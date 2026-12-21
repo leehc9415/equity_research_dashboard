@@ -5,7 +5,7 @@
 
 실적 시즌 = 분기 종료 다음 달 둘째 주 월요일 ~ 정기보고서 마감일(주말·공휴일이면 다음 영업일).
 """
-import argparse, csv, json, os, sys
+import argparse, json, os, sys
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -16,7 +16,7 @@ from investment_data.quarterly_results import REPORT_CODES, quarter_end, parse_r
 
 OUT = ROOT / 'dashboard/data/quarterly-results.json'
 SNAPSHOT = ROOT / 'data/reference/quantiwise-calendar.json'
-SECTORS = ROOT / 'collectors/stockdb/config/universe/stockeasy_sectors.csv'
+SECTORS = ROOT / 'dashboard/data/stockeasy-sectors.json'   # se_sector_map 에서 PC 가 매일 만든다(local_publish)
 CALENDAR = ROOT / 'dashboard/data/calendar-data.json'
 
 
@@ -56,8 +56,7 @@ def main():
     client = DartClient(key)
 
     snapshot = json.loads(SNAPSHOT.read_text(encoding='utf-8')) if SNAPSHOT.exists() else None
-    with SECTORS.open(encoding='utf-8') as f:
-        universe = {r['code'] for r in csv.DictReader(f)}
+    universe = set(json.loads(SECTORS.read_text(encoding='utf-8'))['sectors'])
     universe |= {c['stockCode'] for c in (snapshot or {}).get('companies', [])}
     names = corp_codes(client.request('corpCode.xml', {}))
     corps = sorted(names[s][0] for s in universe if s in names)

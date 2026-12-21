@@ -72,7 +72,7 @@ def test_v1_snapshot_restores_with_empty_kiwoom_tables(tmp_path):
 
 def test_snapshot_tampering_fails_before_creating_database(tmp_path):
     archive = tmp_path / 'bad.zip'
-    manifest = {'schemaVersion': 2, 'tables': {t: {'rows': 1, 'sha256': 'wrong'} for t in TABLES}}
+    manifest = {'schemaVersion': 3, 'tables': {t: {'rows': 1, 'sha256': 'wrong'} for t in TABLES}}
     with zipfile.ZipFile(archive, 'w') as z:
         z.writestr('manifest.json', json.dumps(manifest))
         for table in TABLES:
@@ -139,10 +139,12 @@ def test_pc_kiwoom_upload_replaces_only_kiwoom_tables(tmp_path):
     with connect(pc) as c:
         c.execute(KIWOOM_DDL)
         c.execute("INSERT INTO prices_kiwoom (symbol_id, venue, date, close) VALUES ('005930', 'REG', '2026-11-17', 190300), ('005930', 'KRX', '2026-11-17', 189800)")
+        c.execute("INSERT INTO se_sector_live VALUES ('471800', '에이엘로봇', '기계', '로봇/자동화', '2026-12-21')")
     archive = tmp_path / 'kiwoom-state.zip'
     pack(pc, archive, KIWOOM_TABLES)
     with zipfile.ZipFile(archive) as z:
-        assert set(z.namelist()) == {'manifest.json', 'prices_kiwoom.parquet', 'kiwoom_listing.parquet'}
+        assert set(z.namelist()) == {'manifest.json', 'prices_kiwoom.parquet', 'kiwoom_listing.parquet',
+                                     'se_sector_live.parquet'}
     cloud = duckdb.connect()
     cloud.execute(KIWOOM_DDL)
     cloud.execute("INSERT INTO prices_kiwoom (symbol_id, venue, date, close) VALUES ('000660', 'KRX', '2026-11-16', 1)")
@@ -150,6 +152,8 @@ def test_pc_kiwoom_upload_replaces_only_kiwoom_tables(tmp_path):
     load_kiwoom(archive, cloud)
     assert cloud.execute("SELECT venue, close FROM prices_kiwoom ORDER BY venue").fetchall() == [('KRX', 189800), ('REG', 190300)]
     assert cloud.execute("SELECT x FROM keep").fetchone() == (1,)
+    # 클라우드도 PC 와 같은 최신 스탁이지 섹터를 받는다
+    assert cloud.execute("SELECT code, se_m FROM se_sector_live").fetchall() == [('471800', '로봇/자동화')]
     with pytest.raises(ValueError, match='schema'):
         load_kiwoom(_full_state(tmp_path), cloud)   # a full state is not a Kiwoom upload
 

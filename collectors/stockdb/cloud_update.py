@@ -39,8 +39,6 @@ def validate_source(con, baseline):
         adj_factor IS NULL OR NOT isfinite(adj_factor) OR adj_factor<=0""").fetchone()[0]
     if invalid:
         raise ValueError(f'Invalid prices/adjustment factors: {invalid} rows')
-    if con.execute('SELECT count(DISTINCT sector_id) FROM sector_map WHERE included').fetchone()[0] != 21:
-        raise ValueError('Expected all 21 Korean sectors')
 
 
 def load_pc_kiwoom(con):

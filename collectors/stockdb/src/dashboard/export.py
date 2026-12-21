@@ -182,8 +182,8 @@ def export(con=None, verbose: bool = True, kr: bool = True) -> dict:
                          FROM groups g JOIN symbols s ON s.id = g.symbol_id
                          ORDER BY g.group_id, g.sort_order""").df()
     # 한국 업종 = se_sector_map 대분류(지수 'SEL:<대분류>'), 세부 분류 = 중분류
-    members = con.execute("""SELECT m.code, m.name, k.market, m.se_l, m.se_m AS upjong
-                             FROM se_sector_map m LEFT JOIN sector_map k ON k.code = m.code""").df()
+    members = con.execute("""SELECT m.code, m.name, s.subclass AS market, m.se_l, m.se_m AS upjong
+                             FROM se_sector_map m LEFT JOIN symbols s ON s.id = m.code""").df()
     members["sector_id"] = members["se_l"].map(KR_SECTOR_IDS)
     if members["sector_id"].isna().any():
         raise ValueError(f"영문 id 없는 업종: {sorted(set(members.loc[members['sector_id'].isna(), 'se_l']))}")

@@ -108,7 +108,7 @@ def _pct(x: str, nulls: str = "FIRST") -> str:
 
 def build_rs(con, src: str = "v_prices_adj", out: str = "rs_daily",
              where: str = "p.source IN ('marcap', 'naver', 'naver_fix', 'krx_cache', 'krx_daum', 'kiwoom')", ind: str = "ind_daily"):
-    """IBD 방식 상대강도(RS). 한국 코스피·코스닥 보통주(우선주·스팩·코넥스 제외) 전체 대상.
+    """IBD 방식 상대강도(RS). 한국 코스피·코스닥 보통주(우선주·스팩·코넥스·리츠·인프라펀드 제외, v_rs_universe) 대상.
 
       rs_1m / rs_3m / rs_6m / rs_12m
           = 21 / 63 / 126 / 252 거래일 수익률의 날짜별 전 종목 백분위(0~99).
@@ -127,11 +127,17 @@ def build_rs(con, src: str = "v_prices_adj", out: str = "rs_daily",
     lag_cols = ",\n    ".join(f"lag(p.close, {n}) OVER w AS c{n}" for n in lags)
     ret_cols = ",\n    ".join(f"close / coalesce(c{n}, c0) - 1 AS r_{k}" for k, n in RS_PERIODS.items())
     pct_cols = ",\n  ".join(f"{_pct('r_' + k)} AS {k}" for k in RS_PERIODS)
+    from ..prices.kiwoom_kr import DDL as KIWOOM_DDL
+    con.execute(KIWOOM_DDL)                    # v_rs_universe 가 kiwoom_listing(리츠 등 시장명)을 본다
     con.execute(f"""
+-- RS 모수: 코스피·코스닥 보통주. 우선주(끝자리 0 아님)·스팩·리츠·인프라펀드·뮤추얼펀드는 아예 없는 셈 친다(2026-12-21).
+-- 리츠 등은 키움 시장명(kiwoom_listing.market)으로, 키움 이전 상장폐지 리츠는 이름 끝 '리츠'로 가린다.
 CREATE OR REPLACE VIEW v_rs_universe AS
 SELECT id AS symbol_id FROM symbols
 WHERE market = 'KR' AND asset_class = 'stock' AND subclass IN ('KOSPI', 'KOSDAQ')
-  AND right(id, 1) = '0' AND name NOT LIKE '%스팩%';
+  AND right(id, 1) = '0'
+  AND name NOT LIKE '%스팩%' AND name NOT LIKE '%기업인수목적%' AND name NOT LIKE '%리츠'
+  AND id NOT IN (SELECT code FROM kiwoom_listing WHERE market IN ('리츠', '인프라투자금융', '뮤추얼펀드'));
 
 CREATE OR REPLACE TABLE {out} AS
 WITH b AS (

@@ -15,7 +15,7 @@ venue
 
 인증: 환경변수 KIWOOM_APPKEY, KIWOOM_SECRETKEY (키움 REST API 포털에서 발급한 실전 앱키).
 
-대상: 현재 상장 코스피(리츠·인프라펀드 포함)·코스닥 주식 + ETF. 코넥스·ETN·스팩 제외 (Kiwoom.listing)
+대상: 현재 상장 코스피(리츠·인프라펀드·뮤추얼펀드 포함)·코스닥 주식 + ETF. 코넥스·ETN·스팩 제외 (Kiwoom.listing)
 
     python -m src.prices.kiwoom_kr backfill                       # 2019-01-01~ KRX + AL 전 대상 (이미 받은 구간 앞쪽만 받음)
     python -m src.prices.kiwoom_kr backfill --venue krx --part 1/4
@@ -53,8 +53,10 @@ KST = "Asia/Seoul"
 REG_START = "2026-09-14"   # 이 날부터 키움 일봉에 15:30 이후 체결이 섞임 → 정규장 일봉은 분봉으로 만든다
 REG_REF = "005930"         # 그날 종가 단일가 시각(보통 15:30, 수능일 16:30)을 정하는 기준 종목
 MINUTE_PAGE = 900          # ka10080 한 페이지 최대 봉 수. 하루 1분봉은 최대 ~660개라 한 페이지에 하루가 다 들어온다
-# ka10099 marketCode: 거래소 주식·인프라투자금융·리츠·ETF·코스닥 (2026-11-18: 910+2+23+1190+1837, 스팩 70 제외)
-TARGET_MARKETS = {"0", "2", "6", "8", "10"}
+# ka10099 marketCode: 거래소 주식·인프라투자금융·뮤추얼펀드(094800 맵스리얼티1)·리츠·ETF·코스닥
+# (2026-11-18: 910+2+1+23+1190+1837, 스팩 70 제외). 리츠·인프라·뮤추얼펀드는 시세만 받고 RS 모수에서는 뺀다
+TARGET_MARKETS = {"0", "2", "4", "6", "8", "10"}
+SPAC_WORDS = ("스팩", "기업인수목적")   # 이름에 '스팩'이 없는 스팩도 있다(0205H0 에스케이증권제14호기업인수목적)
 
 DDL = """
 CREATE TABLE IF NOT EXISTS prices_kiwoom (
@@ -77,6 +79,11 @@ ALTER TABLE prices_kiwoom ADD COLUMN IF NOT EXISTS upd_rt DOUBLE;
 CREATE TABLE IF NOT EXISTS kiwoom_listing (
   date DATE, code TEXT, name TEXT, market TEXT, shares DOUBLE, nxt BOOLEAN,
   PRIMARY KEY (date, code)
+);
+-- 스탁이지 최신 대·중분류(종합 RS 화면). PC 는 data/universe/stockeasy_sectors_live.csv 에서 채우고
+-- (sector_index.load_se_map), 키움 테이블과 함께 클라우드에 올려 클라우드도 같은 분류를 쓴다
+CREATE TABLE IF NOT EXISTS se_sector_live (
+  code TEXT PRIMARY KEY, name TEXT, se_l TEXT, se_m TEXT, date DATE
 );
 -- 수정계수: 2026-09-15부터 키움 '전일대비'의 기준이 KRX 전일 종가가 아니게 되어(권리 변동 없는 날도 어긋남)
 -- 기준가 연쇄 대신 upd_rt 가 있는 날만 반영한다. 기준가/전일종가가 upd_rt 와 0.02%(반올림 오차) 안에서
@@ -189,7 +196,7 @@ class Kiwoom:
     def listing(self) -> pd.DataFrame:
         """수집 대상(현재 상장) → code, name, market, shares, nxt. ka10099 기준.
         mrkt_tp=0 은 거래소 전 상품(주식·ETF·ETN·리츠 …)을, 10 은 코스닥을 준다. 그중 TARGET_MARKETS 만,
-        이름에 '스팩'이 든 종목은 뺀다. 코넥스·ETN·뮤추얼펀드는 marketCode 로 빠진다.
+        이름에 SPAC_WORDS 가 든 종목은 뺀다. 코넥스·ETN 은 marketCode 로 빠진다.
         NXT 가능(nxtEnable=Y)이 아닌 종목은 _AL 이 KRX 와 같은 값을 준다(000020 확인)."""
         rows = []
         for m in ("0", "10"):
@@ -200,7 +207,7 @@ class Kiwoom:
                           "shares": pd.to_numeric(x.get("listCount"), errors="coerce"),
                           "nxt": x.get("nxtEnable") == "Y"}
                          for x in j.get("list", [])
-                         if x.get("marketCode") in TARGET_MARKETS and "스팩" not in x.get("name", "")]
+                         if x.get("marketCode") in TARGET_MARKETS and not any(w in x.get("name", "") for w in SPAC_WORDS)]
                 if not nk:
                     break
         return pd.DataFrame(rows).drop_duplicates("code")
@@ -346,11 +353,7 @@ def run(con, codes: list[str] | None, venues: list[str], start: str, skip_done: 
     # shortcut: 현재 상장·현재 NXT 종목 기준 → 상장폐지 종목, 과거에만 NXT 에서 거래된 종목은 빠짐. 필요하면 --codes 로
     lst = api.listing()
     nxt = set(lst.loc[lst["nxt"], "code"])
-    # 대시보드 섹터 종목은 목록에 없어도 받는다: 094800 은 키움이 뮤추얼펀드(시장코드 4)로 분류해 목록에서 빠짐
-    members = {r[0] for r in con.execute(
-        "SELECT code FROM sector_map WHERE included").fetchall()} if con.execute(
-        "SELECT 1 FROM duckdb_tables() WHERE table_name = 'sector_map'").fetchone() else set()
-    codes = codes or sorted(set(lst["code"]) | members)
+    codes = codes or sorted(lst["code"])
     i, n = part
     codes = codes[(i - 1) * len(codes) // n: i * len(codes) // n]
     print(f"  대상 {len(codes)}종목 (현재 상장 {len(lst)}, NXT 가능 {len(nxt)} → AL 은 이 종목만)")

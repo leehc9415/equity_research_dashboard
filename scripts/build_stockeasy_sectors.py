@@ -1,15 +1,18 @@
-"""스탁이지 대·중분류(collectors/stockdb/config/universe/stockeasy_sectors.csv)를 화면용 JSON으로 내보냄.
+"""화면용 섹터 JSON(dashboard/data/stockeasy-sectors.json)을 DB 의 se_sector_map 에서 다시 만든다.
+매일 PC 게시(collectors/stockdb/local_publish.py)가 같은 일을 하므로 손으로 돌릴 일은 거의 없다.
 
-    python scripts/build_stockeasy_sectors.py
+    STOCKDB_DATA=<데이터 폴더> python scripts/build_stockeasy_sectors.py
 """
-import csv, json
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC = ROOT / 'collectors/stockdb/config/universe/stockeasy_sectors.csv'
-OUT = ROOT / 'dashboard/data/stockeasy-sectors.json'
+sys.path.insert(0, str(ROOT / 'collectors/stockdb'))
 
-with SRC.open(encoding='utf-8') as f:
-    sectors = {r['code']: [r['se_l'], r['se_m']] for r in csv.DictReader(f) if r['se_l']}
-OUT.write_text(json.dumps({'source': SRC.name, 'sectors': sectors}, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
-print(f'{len(sectors)} stocks -> {OUT.relative_to(ROOT)}')
+import duckdb  # noqa: E402
+from src.indicators.sector_index import write_sectors_json  # noqa: E402
+from src.prices.db import DB_PATH  # noqa: E402
+
+OUT = ROOT / 'dashboard/data/stockeasy-sectors.json'
+with duckdb.connect(str(DB_PATH), read_only=True) as con:
+    print(f'{write_sectors_json(con, OUT)} stocks -> {OUT.relative_to(ROOT)}')

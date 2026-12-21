@@ -19,15 +19,18 @@ import requests
 ROOT = Path(__file__).resolve().parent
 V1_TABLES = ('prices_daily', 'symbols', 'groups', 'group_meta', 'sector_defs', 'sector_map')
 # v2: Kiwoom raw bars and listing snapshots, so the cloud keeps the same Kiwoom history as the PC
-KIWOOM_TABLES = ('prices_kiwoom', 'kiwoom_listing')
+KIWOOM_V1 = ('prices_kiwoom', 'kiwoom_listing')
+# v3 / kiwoom-2: + se_sector_live (latest Stockeasy sectors the PC keeps), so cloud rebuilds use the same sectors
+KIWOOM_TABLES = KIWOOM_V1 + ('se_sector_live',)
 TABLES = V1_TABLES + KIWOOM_TABLES
-SCHEMA = {1: V1_TABLES, 2: TABLES}
+SCHEMA = {1: V1_TABLES, 2: V1_TABLES + KIWOOM_V1, 3: TABLES}
 TAG = 'market-data-state'
 SEED = 'market-seed-v1.zip'
 STATE_NAME = re.compile(r'market-state-\d{8}T\d{6}Z-\d+-\d+\.zip')
 # Kiwoom raw tables collected on the PC (Kiwoom keys only work from registered IPs) and uploaded separately,
 # so the PC never overwrites cloud-collected history; the cloud loads them into its own state.
-KIWOOM_SCHEMA = 'kiwoom-1'
+KIWOOM_SCHEMA = 'kiwoom-2'
+KIWOOM_SCHEMAS = {'kiwoom-1': KIWOOM_V1, KIWOOM_SCHEMA: KIWOOM_TABLES}
 KIWOOM_NAME = re.compile(r'kiwoom-state-\d{8}T\d{6}Z\.zip')
 
 
@@ -43,7 +46,7 @@ def pack(db: Path, archive: Path, tables=TABLES):
     """Read the original DB without modifying it; derived tables are rebuilt.
     tables=KIWOOM_TABLES packs only the PC-collected Kiwoom tables (load_kiwoom)."""
     archive.parent.mkdir(parents=True, exist_ok=True)
-    version = 2 if tables == TABLES else KIWOOM_SCHEMA
+    version = 3 if tables == TABLES else KIWOOM_SCHEMA
     manifest = {'schemaVersion': version, 'createdAt': datetime.now(timezone.utc).isoformat(), 'tables': {}}
     with tempfile.TemporaryDirectory(dir=archive.parent) as tmp:
         with duckdb.connect(str(db), read_only=True) as con:
@@ -127,7 +130,7 @@ def load_kiwoom(archive: Path, con):
     """Replace the Kiwoom tables of an open DB with a verified PC snapshot (all or nothing)."""
     from src.prices.kiwoom_kr import DDL as KIWOOM_DDL
     with tempfile.TemporaryDirectory(dir=archive.parent) as tmp:
-        manifest, tables = extract(archive, tmp, {KIWOOM_SCHEMA: KIWOOM_TABLES})
+        manifest, tables = extract(archive, tmp, KIWOOM_SCHEMAS)   # kiwoom-1 (섹터 없음) 은 se_sector_live 를 그대로 둔다
         con.execute(KIWOOM_DDL)
         con.execute('BEGIN')
         try:

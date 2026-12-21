@@ -24,7 +24,9 @@ TABLES = {
     "group_meta": "대시보드 화면 그룹 설정(정렬, 벤치마크, 카드 하단 지표).",
     "groups": "화면 그룹 ↔ 심볼 소속과 기본 표시 순서.",
     "sector_defs": "한국 자체 섹터 21개 정의(포함 네이버 업종).",
-    "sector_map": "한국 종목 → 자체 섹터 매핑(편입 여부·제외 사유 포함).",
+    "sector_map": "(더는 안 씀, 2026-12-21) 네이버 업종 기반 옛 자체 섹터 매핑. 섹터는 se_sector_map(스탁이지 대·중분류).",
+    "se_sector_map": "한국 종목 → 스탁이지 대·중분류. 레포 CSV + se_sector_live(최신 스탁이지) + 리츠·인프라 규칙. 모든 화면·지표의 섹터 출처.",
+    "se_sector_live": "스탁이지 종합 RS 화면에서 받은 최신 대·중분류(PC 가 채우고 키움 테이블과 함께 클라우드에 올림).",
     "prices_daily": "원천 일봉. 원주가 + 수정계수(adj_factor). 수정주가 = 원주가 × adj_factor.",
     "ind_daily": "일봉 지표(수정주가 기준). 매 실행 시 전체 재생성.",
     "bars_weekly": "주봉(ISO 주, 월~일) OHLCV + 주봉 이동평균. 수정주가 기준.",
@@ -54,7 +56,7 @@ COLUMNS = {
         "volume": "거래량(원주 기준)", "value": "거래대금(현지 통화)",
         "value_is_est": "TRUE면 종가×거래량 추정치(미국)", "mcap": "시가총액(원, 한국 종목)",
         "shares": "상장주식수(한국 종목)",
-        "source": "kiwoom(키움 REST, 현재 상장 코스피·코스닥·ETF 2019~) / marcap(상장폐지 종목 ~2026-09-11) / naver_fix·naver(키움 이전 2026-09-14~ 수집분, 키움에 없는 종목만 남음) / fdr(지수) / yf / sector_idx(한국 섹터 지수: close=지수, volume=구성 종목 수, mcap=구성 시총 합)",
+        "source": "kiwoom(키움 REST, 현재 상장 코스피·코스닥·ETF 2019~) / marcap(상장폐지 종목 ~2026-09-11) / naver_fix·naver(키움 이전 2026-09-14~ 수집분, 키움에 없는 종목만 남음) / fdr(지수) / yf / se_sector_idx(스탁이지 대·중분류 섹터 지수 SEL:·SEM:, close=지수, volume=구성 종목 수, mcap=구성 시총 합)",
         "fetched_at": "수집 시각",
     },
     "ind_daily": {
@@ -90,26 +92,25 @@ COLUMNS = {
 }
 
 VIEWS = {
-    "v_daily": "일봉 통합 조회: 종목정보 + 수정 OHLCV + 거래대금·시총 + 일봉 지표 + 한국 섹터",
+    "v_daily": "일봉 통합 조회: 종목정보 + 수정 OHLCV + 거래대금·시총 + 일봉 지표 + 한국 섹터(스탁이지 대·중분류)",
     "v_weekly": "주봉 통합 조회: 종목정보 + 수정 OHLCV + 주봉 지표",
     "v_monthly": "월봉 통합 조회: 종목정보 + 수정 OHLCV + 월봉 지표",
     "v_prices_adj": "수정주가 뷰(원천 prices_daily × adj_factor)",
-    "v_rs_universe": "RS 계산 대상: 코스피·코스닥 보통주(우선주·스팩·코넥스 제외, 리츠 포함)",
-    "v_symbols": "종목 마스터 + 한국 섹터 + 시세 보유 기간",
+    "v_rs_universe": "RS 계산 대상: 코스피·코스닥 보통주(우선주·스팩·코넥스·리츠·인프라펀드·뮤추얼펀드 제외)",
+    "v_symbols": "종목 마스터 + 한국 섹터(스탁이지 대·중분류) + 시세 보유 기간",
 }
 
 VIEW_SQL = """
 CREATE OR REPLACE VIEW v_symbols AS
-SELECT s.*, m.sector_id, m.sector_name, m.upjong AS naver_upjong,
-       coalesce(m.included, FALSE) AS in_kr_universe,
+SELECT s.*, m.se_l AS sector_name, m.se_m AS sub_sector,
        p.first_date, p.last_date, p.n_days
 FROM symbols s
-LEFT JOIN sector_map m ON m.code = s.id
+LEFT JOIN se_sector_map m ON m.code = s.id
 LEFT JOIN (SELECT symbol_id, min(date) first_date, max(date) last_date, count(*) n_days
            FROM prices_daily GROUP BY 1) p ON p.symbol_id = s.id;
 
 CREATE OR REPLACE VIEW v_daily AS
-SELECT p.symbol_id, s.name, s.market, s.asset_class, m.sector_name,
+SELECT p.symbol_id, s.name, s.market, s.asset_class, m.se_l AS sector_name, m.se_m AS sub_sector,
        p.date, p.open, p.high, p.low, p.close, p.close_raw, p.adj_factor,
        p.volume, p.value, p.mcap,
        i.ma5, i.ma10, i.ma20, i.ma50, i.ma60, i.ma120, i.ma150, i.ma200,
@@ -121,7 +122,7 @@ FROM v_prices_adj p
 LEFT JOIN ind_daily i USING (symbol_id, date)
 LEFT JOIN rs_daily r USING (symbol_id, date)
 LEFT JOIN symbols s ON s.id = p.symbol_id
-LEFT JOIN sector_map m ON m.code = p.symbol_id;
+LEFT JOIN se_sector_map m ON m.code = p.symbol_id;
 
 CREATE OR REPLACE VIEW v_weekly AS
 SELECT b.symbol_id, s.name, s.market, s.asset_class, b.* EXCLUDE (symbol_id)
@@ -134,8 +135,9 @@ FROM bars_monthly b LEFT JOIN symbols s ON s.id = b.symbol_id;
 
 
 # --------------------------------------------------------------------------- 마스터 보강
-# 키움 ka10099 시장명 → symbols.subclass. 리츠·인프라펀드는 코스피 상장(RS 대상, README: 리츠 포함)
-KIWOOM_MARKET = {"거래소": "KOSPI", "리츠": "KOSPI", "인프라투자금융": "KOSPI", "코스닥": "KOSDAQ", "ETF": "ETF"}
+# 키움 ka10099 시장명 → symbols.subclass. 리츠·인프라펀드·뮤추얼펀드는 코스피 상장(RS 모수에서는 뺌: v_rs_universe)
+KIWOOM_MARKET = {"거래소": "KOSPI", "리츠": "KOSPI", "인프라투자금융": "KOSPI", "뮤추얼펀드": "KOSPI",
+                 "코스닥": "KOSDAQ", "ETF": "ETF"}
 
 
 def register_all_kr(con) -> int:

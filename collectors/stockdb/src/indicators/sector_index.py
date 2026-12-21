@@ -4,12 +4,10 @@
       수익률_i,t = 수정종가_t / 수정종가_(t-1) - 1  (액면분할·병합에도 지수가 튀지 않음)
   지수_t = 100 × Π (1 + 섹터 수익률)    (데이터 첫 거래일 = 100)
 
-두 가지 분류로 만든다 (모두 prices_daily 에 저장 → ind_daily·bars 등 지표가 일반 종목처럼 계산됨)
-  1) 차트북 섹터 21개   symbol_id 'KRSEC:<섹터id>'   source 'sector_idx'
-       구성 = sector_map 에서 included (네이버 업종 → 자체 섹터, 시총 300억↑)
-  2) 스탁이지 분류      symbol_id 'SEL:<대분류>' (15개), 'SEM:<중분류>' (47개)   source 'se_sector_idx'
-       구성 = se_sector_map (config/universe/stockeasy_sectors.csv, 2026-10-02 구성) 의 전 종목
-       RS 랭킹 탭 RRG 에 쓴다.
+스탁이지 분류로 만든다 (prices_daily 에 저장 → ind_daily·bars 등 지표가 일반 종목처럼 계산됨)
+  symbol_id 'SEL:<대분류>' (15개), 'SEM:<중분류>' (47개)   source 'se_sector_idx'
+  구성 = se_sector_map (load_se_map: 레포 CSV + 최신 스탁이지 + 리츠 규칙) 의 전 종목. 차트북·RS 랭킹 RRG 에 쓴다.
+  (네이버 업종 기반 옛 21개 섹터 'KRSEC:' 는 2026-12-21 에 없앴다)
 
 close = 지수, open/high/low = close (장중 값 없음), value = 구성 종목 거래대금 합,
 mcap = 구성 종목 시총 합, volume = 구성 종목 수(참고용)
@@ -65,45 +63,69 @@ SELECT symbol_id, date, idx, idx, idx, idx, NULL, 1.0,
 FROM _sec;
 """
 
-KRSEC_MEMBERS = "SELECT code, 'KRSEC:' || sector_id AS sector_id FROM sector_map WHERE included"
 SE_MEMBERS = ("SELECT code, 'SEL:' || se_l AS sector_id FROM se_sector_map "
               "UNION ALL SELECT code, 'SEM:' || se_m AS sector_id FROM se_sector_map")
+# 리츠·인프라펀드·뮤추얼펀드(키움 시장명)는 스탁이지 종합 RS 목록에 없다 → 레포 CSV 의 기존 리츠 분류를 붙인다
+REIT_MARKETS = ("리츠", "인프라투자금융", "뮤추얼펀드")
+REIT_SECTOR = ("금융", "리츠/부동산")
 
 
 def load_se_map(con, path: Path = SE_CSV, live: Path | None = None) -> int:
-    """스탁이지 분류(대·중분류) 매핑을 se_sector_map 테이블로 (매번 다시 읽음).
-    path = 레포 CSV(2026-10-02 구성). live = PC 데이터 폴더의 최신 스탁이지 분류(stockeasy-setup-xval 스킬이
-    매일 '종합 RS' 화면 대·중분류에서 받아 씀). live 에 있는 종목은 그 값이 이기고(재분류·신규상장),
-    없는 종목은 레포 CSV 값을 그대로 쓴다. src 열: live / repo."""
-    base = pd.read_csv(path, dtype=str)
+    """한국 섹터의 단일 출처 se_sector_map 을 만든다 (매번 다시 만듦). 순서대로 덮어쓴다:
+      1) 레포 CSV (2026-10-02 스탁이지 구성)
+      2) se_sector_live: 최신 스탁이지 대·중분류(stockeasy-setup-xval 스킬이 '종합 RS' 화면에서 받음).
+         PC 에서는 live CSV(데이터 폴더)가 있으면 이 테이블을 그 내용으로 바꾼다. 클라우드는 PC 가 올린
+         키움 스냅샷에 든 테이블을 그대로 쓴다 → PC·클라우드가 같은 분류를 본다.
+      3) 리츠·인프라·뮤추얼펀드: 분류가 없으면 REIT_SECTOR
+    src 열: repo / live / rule."""
+    from ..prices.kiwoom_kr import DDL as KIWOOM_DDL
+    con.execute(KIWOOM_DDL)                                   # se_sector_live·kiwoom_listing 이 없을 때 빈 테이블
     live = live or LIVE_CSV()
     if live.exists():
-        lv = pd.read_csv(live, dtype=str)[["code", "name", "se_l", "se_m"]].dropna(subset=["code"])
+        lv = pd.read_csv(live, dtype=str)[["code", "name", "se_l", "se_m", "date"]].dropna(subset=["code", "se_l"])
         lv["code"] = lv["code"].str.zfill(6)
-    else:
-        lv = pd.DataFrame(columns=["code", "name", "se_l", "se_m"])
-    con.register("_se", base)
-    con.register("_lv", lv)
-    con.execute("""CREATE OR REPLACE TABLE se_sector_map AS
-        SELECT coalesce(b.code, l.code) AS code, coalesce(b.name, l.name) AS name, b.wi26_l, b.wi26_m,
-               coalesce(nullif(l.se_l, ''), b.se_l) AS se_l, coalesce(nullif(l.se_m, ''), b.se_m) AS se_m,
-               CASE WHEN nullif(l.se_l, '') IS NOT NULL THEN 'live' ELSE 'repo' END AS src
-        FROM _se b FULL JOIN _lv l ON l.code = b.code""")
+        con.register("_lv", lv.drop_duplicates("code", keep="last"))
+        con.execute("""BEGIN; DELETE FROM se_sector_live;
+            INSERT INTO se_sector_live SELECT code, name, se_l, nullif(se_m, ''), try_cast(date AS DATE) FROM _lv; COMMIT""")
+        con.unregister("_lv")
+    con.register("_se", pd.read_csv(path, dtype=str))
+    con.execute(f"""CREATE OR REPLACE TABLE se_sector_map AS
+        WITH b AS (
+          SELECT coalesce(r.code, l.code) AS code, coalesce(l.name, r.name) AS name, r.wi26_l, r.wi26_m,
+                 coalesce(l.se_l, r.se_l) AS se_l, coalesce(l.se_m, r.se_m) AS se_m,
+                 CASE WHEN l.code IS NOT NULL THEN 'live' ELSE 'repo' END AS src
+          FROM _se r FULL JOIN se_sector_live l ON l.code = r.code),
+        reit AS (SELECT code, arg_max(name, date) AS name FROM kiwoom_listing
+                 WHERE market IN {REIT_MARKETS} GROUP BY 1)
+        SELECT * FROM b WHERE b.se_l IS NOT NULL OR b.code NOT IN (SELECT code FROM reit)
+        UNION ALL
+        SELECT reit.code, reit.name, NULL, NULL, '{REIT_SECTOR[0]}', '{REIT_SECTOR[1]}', 'rule' FROM reit
+        WHERE reit.code NOT IN (SELECT code FROM b WHERE se_l IS NOT NULL)""")
     con.unregister("_se")
-    con.unregister("_lv")
-    try:   # 섹터 없는 RS 대상 종목 → 로그 (스킬이 아직 못 받은 신규상장)
-        miss = con.execute("""SELECT u.symbol_id FROM v_rs_universe u LEFT JOIN se_sector_map m ON m.code = u.symbol_id
-                              WHERE m.se_l IS NULL ORDER BY 1""").fetchall()
-        if miss:
-            print(f"  [섹터] 스탁이지 분류 없는 RS 대상 {len(miss)}종목: {', '.join(r[0] for r in miss[:15])}")
-    except Exception:  # noqa: BLE001 - 처음 실행 등 v_rs_universe 가 아직 없을 때
-        pass
+    # 섹터 없는 현재 상장 RS 대상 종목 → 로그 (스킬이 아직 못 받은 신규상장). 상장폐지 종목은 화면에 안 나와 뺀다
+    miss = con.execute("""SELECT u.symbol_id FROM v_rs_universe u
+        JOIN kiwoom_listing k ON k.code = u.symbol_id AND k.date = (SELECT max(date) FROM kiwoom_listing)
+        LEFT JOIN se_sector_map m ON m.code = u.symbol_id WHERE m.se_l IS NULL ORDER BY 1""").fetchall() \
+        if con.execute("SELECT count(*) FROM duckdb_views() WHERE view_name = 'v_rs_universe'").fetchone()[0] else []
+    if miss:
+        print(f"  [섹터] 스탁이지 분류 없는 상장 종목(RS 대상) {len(miss)}개: {', '.join(r[0] for r in miss[:15])}")
     return con.execute("SELECT count(*) FROM se_sector_map").fetchone()[0]
 
 
 def LIVE_CSV() -> Path:   # 데이터 폴더는 실행 때 정해짐(STOCKDB_DATA) → 함수로
     from ..universe.config import DATA_DIR
     return DATA_DIR / "universe" / "stockeasy_sectors_live.csv"
+
+
+def write_sectors_json(con, out: Path) -> int:
+    """공시 캘린더·분기 실적 화면용 {종목코드: [대분류, 중분류]} (dashboard/data/stockeasy-sectors.json).
+    se_sector_map 에서 만들어 모든 화면이 같은 분류를 쓴다."""
+    import json
+    rows = con.execute("SELECT code, se_l, se_m FROM se_sector_map WHERE se_l IS NOT NULL ORDER BY code").fetchall()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps({"source": "se_sector_map", "sectors": {c: [l, m] for c, l, m in rows}},
+                              ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    return len(rows)
 
 
 def _build(con, members: str, source: str) -> int:
@@ -114,17 +136,15 @@ def _build(con, members: str, source: str) -> int:
 
 
 def build_sector_index(con, verbose: bool = True) -> int:
-    n = _build(con, KRSEC_MEMBERS, "sector_idx")
-    n_se = 0
-    if SE_CSV.exists():
-        load_se_map(con)
-        n_se = _build(con, SE_MEMBERS, "se_sector_idx")
+    # 옛 네이버 업종 기반 21개 섹터 지수(KRSEC:, source 'sector_idx')는 2026-12-21 부터 안 쓴다 → 남은 행 정리
+    con.execute("DELETE FROM prices_daily WHERE source = 'sector_idx'")
+    load_se_map(con)
+    n = _build(con, SE_MEMBERS, "se_sector_idx")
     if verbose:
-        s = con.execute("""SELECT source, count(DISTINCT symbol_id), min(date), max(date) FROM prices_daily
-                           WHERE source IN ('sector_idx', 'se_sector_idx') GROUP BY 1 ORDER BY 1""").fetchall()
-        for src, k, d0, d1 in s:
-            print(f"  섹터 지수({src}): {k}개, {d0} ~ {d1}")
-    return n + n_se
+        s = con.execute("""SELECT count(DISTINCT symbol_id), min(date), max(date) FROM prices_daily
+                           WHERE source = 'se_sector_idx'""").fetchone()
+        print(f"  섹터 지수(se_sector_idx): {s[0]}개, {s[1]} ~ {s[2]}")
+    return n
 
 
 if __name__ == "__main__":
