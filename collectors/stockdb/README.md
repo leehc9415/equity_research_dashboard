@@ -7,7 +7,7 @@
 - **매일 09:17 한국시간**: 전일 미국 장 마감값, 상품·환율·금리·가상자산 갱신.
 - **평일 17:17 한국시간**: 한국 정규장 종가와 코스피·코스닥 갱신. 휴장일에는 최근 거래일을 유지합니다.
 - GitHub Actions 예약 실행은 지연될 수 있습니다. 예약 시간에 실시간 시세를 제공하는 시스템은 아닙니다.
-- 수동 실행: 저장소의 **Actions → Update market dashboard → Run workflow**, `all` / `kr` / `global` 선택.
+- 수동 실행: 저장소의 **Actions → Update market dashboard → Run workflow** (해외만. 한국은 PC 만 만든다).
 - 일봉, 주·월봉, 이동평균, 상대수익률, RS, 섹터 지수를 계산한 뒤 3개 그룹·21개 업종·모든 종목 카드 및 날짜·시계열을 검증합니다.
 - 수집이 누락되거나 이력이 줄어들면 작업을 실패 처리하고 웹 파일을 커밋하지 않습니다. 기존 배포는 그대로 유지됩니다.
 - FRED 국채금리 발표가 하루 늦는 경우 기존에 보관된 더 최신 값을 그대로 유지하고 로그에 남깁니다. 이 예외는 국채금리만 해당하며, 보관 값과 보조 자료가 모두 최근 7일 안에 있어야 합니다. 날짜를 앞당겨 표시하거나 과거 값으로 덮어쓰지 않습니다.
@@ -42,7 +42,7 @@ python cloud_update.py --region all
 
 ## 한국 시세: 키움(PC 수집) → 클라우드
 
-키움 REST 키는 키움 포털에 등록한 IP에서만 동작해서, 한국 시세는 PC에서 받고 GitHub Actions는 그 결과로 대시보드를 만든다.
+키움 REST 키는 키움 포털에 등록한 IP에서만 동작해서, 한국 시세 수집과 한국 지표·RS·셋업 계산·게시는 모두 PC 한 곳에서 한다. GitHub Actions 는 해외만 맡는다.
 
 | venue (`prices_kiwoom`) | 내용 | 쓰는 곳 |
 |---|---|---|
@@ -52,8 +52,9 @@ python cloud_update.py --region all
 
 - PC: `run_daily.bat close` (예약 작업 `stockDB_close`, 평일 15:40: 정규장 일봉만)와
   `run_daily.bat` (`stockDB_daily`, 평일 20:15: 시간외·NXT 포함 키움 일봉 확정본). 절전 중이면 깨우고, 놓치면 켜진 뒤 실행 — `setup_task.ps1` 로 등록. 데이터는 `STOCKDB_DATA`(기본 `Documents\stockDB\data`), 필요 환경변수 `KIWOOM_APPKEY`·`KIWOOM_SECRETKEY`·`GH_TOKEN`.
-  수집 후 `cloud_state.py push-kiwoom` 이 키움 테이블만 `market-data-state` 릴리스에 `kiwoom-state-*.zip` 으로 올린다.
 - PC 게시: 두 실행 모두 수집 뒤 `local_publish.py` 가 한국 지수·지표·대시보드 파일(해외 그룹은 게시본 유지)과 종목차트 zip 을 만들어
   main 에 push → 사이트가 push 로 바로 배포(15:40 실행이면 ~16:00). 이 레포 폴더는 예약 작업 전용(추적 파일 변경이 있으면 게시 안 함).
-- 클라우드(예비): `update-market-dashboard.yml` 한국 슬롯(16:07·16:37·17:07·21:07·22:07)이 최신 `kiwoom-state` 를 받아 동기화하고, 최근 거래일 정규장 일봉이 없으면 실패한다(PC 수집 확인).
+- PC xval: 게시 뒤 `tools/xval_setups.py compute`(셋업 판정·판정용 수치)와 `tools/xval_predict.py predict`(전략실 편입·편출 예측·당일 수치표)를
+  `STOCKDB_DATA\xval` 에 쓴다. 클라우드 xval 스킬(평일 18:47)은 스탁이지 화면을 모아 `xval_setups.py compare`·`xval_predict.py score`·`xval_fit.py` 로
+  파일만 비교한다(DB 를 받거나 다시 계산하지 않음). PC 가 그날 실패하면 비교는 다음 실행으로 밀린다.
 - 정규장 일봉 백필: `python -m src.prices.kiwoom_kr backfill --venue reg --start 2026-09-14` (이미 받은 날은 건너뜀).

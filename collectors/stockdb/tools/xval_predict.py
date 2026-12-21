@@ -188,7 +188,10 @@ def predict(day=None):
         res["peak"]["sell_pred"] = sells2(prev["peak"]["holdings"])
     out = XV / "predict"
     out.mkdir(parents=True, exist_ok=True)
-    json.dump(res, open(out / f"{day}.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    f = out / f"{day}.json"
+    if f.exists() and "score" in (old := json.load(open(f, encoding="utf-8"))):
+        res["score"] = old["score"]   # 20:15 재실행이 18:47 클라우드 채점을 지우지 않게
+    json.dump(res, open(f, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     Vol = S["volume"]
     px = pd.DataFrame({"kind": "stock", "name": [nm.get(c) for c in C.columns], "chg": c0 / p0 - 1, "bull": c0 >= O.loc[d],
                        "c_ma20": c0 / ma20.loc[d], "vol_prev": Vol.loc[d] / Vol.iloc[i - 1], "new_hi250": c0 > hi250.loc[d]}, index=C.columns)

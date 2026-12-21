@@ -15,7 +15,7 @@
   - `REG`: 정규장 종가(15:30 종가 단일가까지의 1분봉). 화면·지표는 모두 이것을 기준으로 한다(`prices_daily`, source `kiwoom`).
   - `AL`: 시간외·NXT 까지 포함한 통합 마지막 체결가. 기록만 하고 표시에 쓰지 않는다.
   - `KRX`: 키움 일봉. 2026-09-14 이전 REG 가 없는 날의 대체값.
-- 키움 키는 키움 포털에 등록된 IP 에서만 동작하므로 한국 시세 수집·지표 계산·게시는 PC 가 한다(`run_daily.bat` → `local_publish.py`). GitHub Actions 의 한국 슬롯은 백업이고, 해외·매크로는 Actions 가 맡는다.
+- 키움 키는 키움 포털에 등록된 IP 에서만 동작하므로 한국 시세 수집·지표 계산·게시는 PC 가 한다(`run_daily.bat` → `local_publish.py`). GitHub Actions 는 한국을 계산하지 않고 해외·매크로만 맡는다. 클라우드 xval 스킬도 DB 없이 PC 가 쓴 `xval` 파일만 비교한다.
 
 ## 보안
 - `.env`, 토큰, 앱키를 커밋하거나 로그·출력에 찍지 않는다(`KIWOOM_APPKEY`, `KIWOOM_SECRETKEY`, `GH_TOKEN` 은 사용자 환경변수).
