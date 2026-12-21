@@ -90,8 +90,9 @@ def evaluate(con, day: str) -> dict:
         R1 = float(rs.at[code, "rs_1m"]) if code in rs.index and pd.notna(rs.at[code, "rs_1m"]) else np.nan
         ma50, ma150, ma200 = S._ma(c, 50)[t], S._ma(c, 150)[t], S._ma(c, 200)[t]
         ma200_1m = S._ma(c, 200)[t - 21] if t >= 221 else np.nan
-        h52, l52 = h[max(0, t - 249):t + 1].max(), l[max(0, t - 249):t + 1].min()
+        l52 = l[max(0, t - 249):t + 1].min()
         h52p = h[max(0, t - 250):t].max() if t >= 1 else np.nan
+        h52 = h52p  # 52주 고가 = 전일까지 (스탁이지 '52주 최고가 대비' 정의, setup_export 와 같음, 2026-12-21)
         parts = {"상장 220일 이상": t >= 220, "종가>150일선": c[t] > ma150, "종가>200일선": c[t] > ma200, "150일선>200일선": ma150 > ma200,
                  "200일선 1개월 상승": ma200 > ma200_1m, "50일선>150·200일선": ma50 > ma150 and ma50 > ma200, "종가>50일선": c[t] > ma50,
                  "종가≥52주 저가×1.3": c[t] >= 1.3 * l52, "종가≥52주 고가×0.75": c[t] >= 0.75 * h52}
