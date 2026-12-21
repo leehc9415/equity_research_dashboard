@@ -4,10 +4,12 @@
 시세는 키움 정규장(클라우드 DB v_prices_adj, source='kiwoom')만 쓴다. ETF도 같은 DB의 키움 일봉(수정주가).
 ETF↔종목 연결은 스탁이지 ETF 화면의 대표종목 5개(data/xval/etf/*.json 누적 합집합)만 쓴다(구성종목 전체 없음).
 
-1호 규칙 v3 (2026-11-28 v1, 1호(구) 거래 361건 역산 / 2026-12-07 v2: RS 1M 75→70(우리 RS 계산 오차 감안), 양봉을 종가≥시가로 — 매수 402건 중 시가=종가 2건
-                / 2026-12-11 v3: 전날 이미 보유 중인 종목은 후보에서 뺌 — 1호(구) 매수 428건 재분석, 하루 후보 약 21개·최근 구간 재현 92.5%)
+1호 규칙 v4 (2026-11-28 v1, 1호(구) 거래 361건 역산 / 2026-12-07 v2: RS 1M 75→70(우리 RS 계산 오차 감안), 양봉을 종가≥시가로 — 매수 402건 중 시가=종가 2건
+                / 2026-12-11 v3: 전날 이미 보유 중인 종목은 후보에서 뺌 — 1호(구) 매수 428건 재분석, 하루 후보 약 21개·최근 구간 재현 92.5%
+                / 2026-12-21 v4: G ETF 포지션 ≤ 10일 → ≤ 20일 — 11-10~12-21 26일 재채점: 매수 재현 80/90 → 85/90, 후보 하루 28.0 → 35.7개,
+                  20일·30일·제한 없음 결과 같음. 놓친 HD현대(12-21)·LS ELECTRIC·효성중공업(12-15)·한화오션·한전기술(12-16)은 G ETF 포지션 11~17일)
   매수: 대표종목으로 담은 ETF 중 신호 G(종가>20일선 & 5일선>20일선)가 1개 이상 · 당일 상승 · 종가≥시가(양봉 또는 시가=종가) · 종가>20일선
-        · RS 1M ≥ 70 · 종가가 20일선 위로 올라온 지 20거래일 이내 · G ETF 중 가장 최근 20일선 돌파 ETF의 포지션 ≤ 10일
+        · RS 1M ≥ 70 · 종가가 20일선 위로 올라온 지 20거래일 이내 · G ETF 중 가장 최근 20일선 돌파 ETF의 포지션 ≤ 20일
         (재현 91%, 후보 하루 약 18개). 정렬: G ETF가 그날 직전 20일 최고 종가 돌파(etf_break20) → G ETF 수 → 거래대금
         (돌파 조건까지 걸면 재현 76%·하루 약 11개)
   매도: 손절 = 저가 ≤ 매수가×0.92 / 기준 ETF(그 종목 순위가 가장 높은 ETF, 같으면 포지션 짧은 것)가 그날 20일선 아래로 이탈
@@ -120,7 +122,7 @@ def predict(day):
             continue
         minpos = min(pos.at[d, c] for c, _, _ in G)
         brk = [e for c, e, _ in G if E.at[d, c] > ehi20.at[d, c]]
-        if minpos > 10:
+        if minpos > 20:
             continue
         buy1.append({"code": cd, "name": name, "chg": round((c0 / p0 - 1) * 100, 2), "rs1m": float(r1), "days_above20": days_above,
                      "nG": len(G), "value_eok": round(V.at[d, cd] / 1e8, 1), "etf_break20": brk[:3]})
@@ -169,7 +171,7 @@ def predict(day):
                          "value_eok": round(V.at[d, cd] / 1e8, 1)})
     buy2.sort(key=lambda x: -x["value_eok"])
 
-    res = {"date": day, "rules": "v3 (2026-12-11: 1호 전날 보유 종목 후보 제외; v2 2026-12-07: RS 1M 75→70, 종가≥시가)", "momentum": {"buy_candidates": buy1}, "peak": {"buy_candidates": buy2}}
+    res = {"date": day, "rules": "v4 (2026-12-21: 1호 G ETF 포지션 ≤10→≤20일; v3 2026-12-11: 1호 전날 보유 종목 후보 제외; v2 2026-12-07: RS 1M 75→70, 종가≥시가)", "momentum": {"buy_candidates": buy1}, "peak": {"buy_candidates": buy2}}
     if prev:
         res["momentum"]["sell_pred"] = sells1(prev["momentum_observe"]["holdings"])
         res["peak"]["sell_pred"] = sells2(prev["peak"]["holdings"])
