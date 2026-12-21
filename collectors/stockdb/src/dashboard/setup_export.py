@@ -362,7 +362,7 @@ def _pocket(o, h, l, c, v, need_vol: bool = True):
         t10 = (l <= ma10 * 1.02) & (c >= ma10) & (c <= ma10 * 1.05) & (r50min >= 0.97)
         t50 = (pc < np.r_[np.nan, ma50[:-1]]) & (c >= ma50)
         sig = ((c > pc) & (nd >= 1) & (v > 0) & (((v >= maxd) & (v >= 2 * v50)) | (not need_vol)) & (t10 | t50) & (c >= ma50)
-               & (c > ma200) & (ma200 > np.r_[np.full(21, np.nan), ma200[:-21]])
+               & (c > ma200) & (ma200 > np.r_[np.full(21, np.nan), ma200][:len(ma200)])   # 21거래일 전 200일선 (상장 21일 미만도 길이 유지)
                & (c <= lo10 * 1.15) & ~((up5 >= 4) & (v5 < v50)) & (rng >= 0.5))
         m = {"kind": np.where(t10, 10, 50), "vmult": v / maxd, "d10": (c / ma10 - 1) * 100,
              "d50": (c / ma50 - 1) * 100, "vx": v / v50}
