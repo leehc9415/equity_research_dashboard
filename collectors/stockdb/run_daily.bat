@@ -5,7 +5,8 @@ rem                         the closing auction)
 rem   run_daily.bat         weekdays 20:15 (stockDB_daily): final Kiwoom daily bars (KRX, AL = last trade incl.
 rem                         after-hours/NXT, record only) and REG for any day the 15:40 run missed
 rem Both then run local_publish.py (Korean indicators + dashboard files + chart zip -> commit/push to main -> the
-rem site deploys on push; ~16:00 for the 15:40 run) and upload the Kiwoom tables (cloud backup slots use them).
+rem site deploys on push; ~16:00 for the 15:40 run), then write the xval inputs (our setup verdicts and strategy-room
+rem predictions into %STOCKDB_DATA%\xval; the cloud xval skill only compares them with StockEasy screens).
 rem Kiwoom keys work only from IPs registered on the Kiwoom portal, so Korean prices are collected here.
 rem Needs user environment variables: KIWOOM_APPKEY, KIWOOM_SECRETKEY, GH_TOKEN (this repository, Contents read/write)
 rem This repository folder is for the scheduled tasks: local_publish.py stops if tracked files are modified.
@@ -35,7 +36,10 @@ if errorlevel 1 (
 "%STOCKDB_PY%" local_publish.py >> "%LOG%" 2>&1
 set "PUBLISH=%errorlevel%"
 echo publish exit %PUBLISH% >> "%LOG%"
-"%STOCKDB_PY%" cloud_state.py push-kiwoom --db "%STOCKDB_DATA%\market.duckdb" --archive "%STOCKDB_DATA%\kiwoom-state.zip" >> "%LOG%" 2>&1
-echo upload exit %errorlevel% >> "%LOG%"
+set "PYTHONPATH=%CD%"
+"%STOCKDB_PY%" tools\xval_setups.py compute >> "%LOG%" 2>&1
+echo xval setups exit %errorlevel% >> "%LOG%"
+"%STOCKDB_PY%" tools\xval_predict.py predict >> "%LOG%" 2>&1
+echo xval predict exit %errorlevel% >> "%LOG%"
 if not "%PUBLISH%"=="0" exit /b %PUBLISH%
 exit /b %errorlevel%
