@@ -99,11 +99,12 @@ RS_PERIODS = {"rs_1m": 21, "rs_3m": 63, "rs_6m": 126, "rs_12m": 252}   # 거래�
 Q = 63                                                                  # IBD 분기
 
 
-def _pct(x: str, nulls: str = "FIRST") -> str:
-    """날짜별 전 종목 백분위 0~99 (동순위는 평균 순위). NULL 은 nulls=FIRST 면 최하위, LAST 면 최상위로 포함."""
-    return (f"least(99, floor(100.0 * (rank() OVER (PARTITION BY date ORDER BY {x} NULLS {nulls})"
+def _pct(x: str, n: str = "count(*)") -> str:
+    """날짜별 전 종목 백분위 0~99 (동순위는 평균 순위). NULL 은 최하위로 포함. n=count(x) 면 NULL 을 모수에서 뺀다."""
+    return (f"least(99, floor(100.0 * (rank() OVER (PARTITION BY date ORDER BY {x} NULLS FIRST)"
+            f" - (count(*) OVER (PARTITION BY date) - {n} OVER (PARTITION BY date))"
             f" + (count(*) OVER (PARTITION BY date, {x}) - 1) / 2.0)"
-            f" / count(*) OVER (PARTITION BY date)))::INTEGER")
+            f" / {n} OVER (PARTITION BY date)))::INTEGER")
 
 
 def build_rs(con, src: str = "v_prices_adj", out: str = "rs_daily",
@@ -116,9 +117,9 @@ def build_rs(con, src: str = "v_prices_adj", out: str = "rs_daily",
       rs (종합)
           = 점수 2×(P₀/P₆₃) + P₆₃/P₁₂₆ + P₁₂₆/P₁₈₉ + P₁₈₉/P₂₅₂ 의 백분위 (Pₙ = n 거래일 전 수정종가)
             → 최근 분기 2배 가중.
-            252거래일 이력이 없는 종목은 순위 계산 때 맨 위에 두고(다른 종목의 백분위가 그만큼 내려감)
-            값은 0으로 표시한다. 스탁이지 표본(2026-11-02): 1년 미만 16종목 모두 0 표시,
-            맨 위 배치로 바꾸니 ±1 일치 2.7% → 39%.
+            252거래일 이력이 없는 종목은 순위 모수에서 빼고 값은 0으로 표시한다.
+            스탁이지가 2026-11-20 에 이 방식으로 바꿈(그 전엔 맨 위에 두었음). 2026-12-21 스탁이지 종합 RS
+            페이지 전 종목 대조: ±1 일치 94%. 스크리너는 같은 값을 반올림(0~100)해 보여줘 0~1 높다.
       mtt = ind_daily.mtt_px(MTT 가격 7조건) & rs ≥ 70 → 미너비니 트렌드 템플릿 8조건 모두 충족.
       스탁이지(stockeasy.intellio.kr) 종합 RS 와 같은 공식 (권리 변동 없는 종목 기준 순위 상관 0.9995).
       단, 가격은 정확한 수정주가를 쓴다(스탁이지는 3개월보다 오래된 액면병합·분할을 반영하지 않음).
@@ -139,12 +140,20 @@ WHERE market = 'KR' AND asset_class = 'stock' AND subclass IN ('KOSPI', 'KOSDAQ'
   AND name NOT LIKE '%스팩%' AND name NOT LIKE '%기업인수목적%' AND name NOT LIKE '%리츠'
   AND id NOT IN (SELECT code FROM kiwoom_listing WHERE market IN ('리츠', '인프라투자금융', '뮤추얼펀드'));
 
+-- RS 순위 모수: 위 목록 + 리츠·인프라펀드(스탁이지 RS 모수와 같게, 2026-12-22 결정). 화면 종목 목록은 v_rs_universe 그대로.
+CREATE OR REPLACE VIEW v_rs_rank_universe AS
+SELECT symbol_id FROM v_rs_universe
+UNION
+SELECT id FROM symbols
+WHERE market = 'KR' AND asset_class = 'stock' AND subclass IN ('KOSPI', 'KOSDAQ') AND right(id, 1) = '0'
+  AND (name LIKE '%리츠' OR id IN (SELECT code FROM kiwoom_listing WHERE market IN ('리츠', '인프라투자금융')));
+
 CREATE OR REPLACE TABLE {out} AS
 WITH b AS (
   SELECT p.symbol_id, p.date, p.close,
     first_value(p.close) OVER w AS c0,
     {lag_cols}
-  FROM {src} p JOIN v_rs_universe u USING (symbol_id)
+  FROM {src} p JOIN v_rs_rank_universe u USING (symbol_id)
   WHERE {where} AND p.close > 0
   WINDOW w AS (PARTITION BY p.symbol_id ORDER BY p.date)
 ),
@@ -157,7 +166,7 @@ r AS (
 ),
 s AS (
   SELECT symbol_id, date, rs_score,
-    CASE WHEN rs_score IS NULL THEN 0 ELSE {_pct('rs_score', 'LAST')} END AS rs,   -- 1년 미만: 순위는 맨 위, 표시는 0
+    CASE WHEN rs_score IS NULL THEN 0 ELSE {_pct('rs_score', 'count(rs_score)')} END AS rs,   -- 1년 미만: 모수에서 빼고 0
     {pct_cols}
   FROM r
 )
