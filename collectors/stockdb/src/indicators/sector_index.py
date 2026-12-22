@@ -102,6 +102,10 @@ def load_se_map(con, path: Path = SE_CSV, live: Path | None = None) -> int:
         SELECT reit.code, reit.name, NULL, NULL, '{REIT_SECTOR[0]}', '{REIT_SECTOR[1]}', 'rule' FROM reit
         WHERE reit.code NOT IN (SELECT code FROM b WHERE se_l IS NOT NULL)""")
     con.unregister("_se")
+    # 이름은 종목 마스터(symbols = 키움 최신 이름)에서. CSV·스탁이지 이름은 옛 이름일 수 있다
+    if con.execute("SELECT count(*) FROM duckdb_tables() WHERE table_name = 'symbols'").fetchone()[0]:
+        con.execute("""UPDATE se_sector_map m SET name = s.name FROM symbols s
+                       WHERE s.id = m.code AND s.name IS NOT NULL AND m.name IS DISTINCT FROM s.name""")
     # 섹터 없는 현재 상장 RS 대상 종목 → 로그 (스킬이 아직 못 받은 신규상장). 상장폐지 종목은 화면에 안 나와 뺀다
     miss = con.execute("""SELECT u.symbol_id FROM v_rs_universe u
         JOIN kiwoom_listing k ON k.code = u.symbol_id AND k.date = (SELECT max(date) FROM kiwoom_listing)
