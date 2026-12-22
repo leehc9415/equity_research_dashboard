@@ -3,6 +3,7 @@
 두 단계로 나뉜다. 계산은 DB 가 있는 PC 한 곳에서만 하고(run_daily.bat), 클라우드 xval 스킬은 파일만 비교한다.
   python tools/xval_setups.py compute [YYYY-MM-DD]     PC: DB 로 판정 (날짜 생략 = 최신 키움 종가일)
   python tools/xval_setups.py compare data/xval/stockeasy/<날짜>.json    DB 없이 PC 판정과 스탁이지 화면 대조
+  python tools/xval_setups.py trim                       PC: compute 뒤에 돌아 report 가 있는 날짜의 ours 를 스탁이지·우리 종목만 남게 줄인다
 xval 폴더 = $STOCKDB_DATA/xval (없으면 collectors/stockdb/data/xval).
 
 compute 출력  xval/ours/<날짜>.json       — 그날 전 종목 셋업 판정과 탈락 이유 (시총·거래대금 필터 없이 전체)
@@ -261,6 +262,23 @@ def compare(stockeasy_json):
     print("\n".join(lines))
 
 
+def trim():
+    """비교(report)가 끝난 날짜의 ours 를 스탁이지·우리 종목 판정만 남게 줄인다. 전 종목 탈락 이유는 비교 때만 필요하다."""
+    n = 0
+    for f in sorted((XV / "ours").glob("*.json")):
+        se = XV / "stockeasy" / f.name
+        if not ((XV / "report" / f"{f.stem}.md").exists() and se.exists()):
+            continue   # 아직 비교 전: 전 종목 그대로 둔다
+        o = json.load(open(f, encoding="utf-8"))
+        keep = {c for v in o["setups"].values() for c in v}
+        keep |= {r["code"] for v in json.load(open(se, encoding="utf-8"))["presets"].values() for r in v}
+        if len(o["detail"]) > len(keep):
+            o["detail"] = {c: i for c, i in o["detail"].items() if c in keep}
+            json.dump(o, open(f, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+            n += 1
+    print(f"ours trim: {n}개 날짜 줄임")
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -268,8 +286,14 @@ def main():
     c.add_argument("day", nargs="?")
     c.add_argument("--db", default=DATA_DIR / "market.duckdb")
     sub.add_parser("compare").add_argument("stockeasy_json")
+    sub.add_parser("trim")
     a = ap.parse_args()
-    compute(a.day, a.db) if a.cmd == "compute" else compare(a.stockeasy_json)
+    if a.cmd == "compute":
+        compute(a.day, a.db)
+    elif a.cmd == "compare":
+        compare(a.stockeasy_json)
+    else:
+        trim()
 
 
 if __name__ == "__main__":

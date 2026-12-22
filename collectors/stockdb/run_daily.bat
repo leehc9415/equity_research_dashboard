@@ -39,6 +39,7 @@ echo publish exit %PUBLISH% >> "%LOG%"
 set "PYTHONPATH=%CD%"
 "%STOCKDB_PY%" tools\xval_setups.py compute >> "%LOG%" 2>&1
 echo xval setups exit %errorlevel% >> "%LOG%"
+"%STOCKDB_PY%" tools\xval_setups.py trim >> "%LOG%" 2>&1
 "%STOCKDB_PY%" tools\xval_predict.py predict >> "%LOG%" 2>&1
 echo xval predict exit %errorlevel% >> "%LOG%"
 if not "%PUBLISH%"=="0" exit /b %PUBLISH%
