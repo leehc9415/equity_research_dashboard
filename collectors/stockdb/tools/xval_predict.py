@@ -34,7 +34,6 @@ import os
 import sys
 from pathlib import Path
 
-import duckdb
 import numpy as np
 import pandas as pd
 
@@ -93,6 +92,7 @@ def _strategy(day):
 
 
 def predict(day=None):
+    import duckdb   # score(클라우드)는 duckdb 없이 돈다
     con = duckdb.connect(str(DB), read_only=True)
     day = day or str(con.execute("SELECT max(date) FROM prices_daily WHERE source = 'kiwoom'").fetchone()[0])
     d, mem, ecode, E, S, rs, nm = load(con, day)

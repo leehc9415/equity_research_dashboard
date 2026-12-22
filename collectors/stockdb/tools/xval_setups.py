@@ -18,14 +18,17 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
+import sys
 from pathlib import Path
 
-import duckdb
 import numpy as np
 import pandas as pd
 
-from src.dashboard import setup_export as S
-from src.universe.config import DATA_DIR
+# compare(클라우드)는 pandas·numpy 만 쓴다. duckdb·셋업 규칙(src)은 compute(PC)에서만 불러온다.
+S = None
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # PYTHONPATH 없이도 src 를 찾게
+DATA_DIR = Path(os.environ.get("STOCKDB_DATA") or Path(__file__).resolve().parents[1] / "data")
 
 MAP = {"강세 선두": "lead", "추세 시작": "trend", "돌파 대기": "vcp", "컵위드핸들": "cup", "HTF 급등 깃발": "htf", "IPO 셋업": "ipo"}
 NAME = {v: k for k, v in MAP.items()}
@@ -188,6 +191,9 @@ def evaluate(con, day: str) -> dict:
 
 
 def compute(day, db):
+    global S
+    import duckdb
+    from src.dashboard import setup_export as S
     con = duckdb.connect(str(db), read_only=True)
     day = day or str(con.execute("SELECT max(date) FROM prices_daily WHERE source = 'kiwoom'").fetchone()[0])
     with np.errstate(invalid="ignore", divide="ignore"):   # 거래 없는 구간의 0/0 은 NaN 으로 둔다
