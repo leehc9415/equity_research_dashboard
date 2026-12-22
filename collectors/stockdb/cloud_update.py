@@ -160,9 +160,10 @@ def collect_global(con, baseline):
 def rebuild(con):
     from src.indicators import build
     from src.indicators.sector_index import build_sector_index
-    from src.catalog import VIEW_SQL, apply_comments
-    # Retain the original complete symbol master, including delisted names.
-    # The desktop catalog loader otherwise replaces it from local raw files.
+    from src.catalog import VIEW_SQL, apply_comments, register_all_kr
+    # 종목 마스터: 신규 상장 추가, 이름·시장을 키움 최신 값으로 (기존 행은 지우지 않아 상장폐지 종목 이름이 남는다).
+    # RS 대상(v_rs_universe)·섹터 이름이 symbols 를 보므로 지표보다 먼저.
+    print(f'  종목 마스터: 새로 등록 {register_all_kr(con)}개', flush=True)
     build_sector_index(con)
     for part in range(8):
         print(f'Daily indicators: part {part + 1}/8', flush=True)

@@ -141,7 +141,10 @@ KIWOOM_MARKET = {"거래소": "KOSPI", "리츠": "KOSPI", "인프라투자금융
 
 
 def register_all_kr(con) -> int:
-    """유니버스 밖 종목·상장폐지 종목까지 이름을 등록 (origin='krx_all')."""
+    """한국 종목 마스터: 유니버스 밖·상장폐지 종목까지 등록(origin='krx_all')하고, 모든 한국 종목의 이름·시장을
+    최신 값으로 맞춘다. 이름의 기준 = 키움 종목목록(kiwoom_listing, 매일)의 가장 최근 이름. 목록에서 빠진(상장폐지)
+    종목은 마지막으로 보인 이름을 그대로 둔다. 다른 테이블은 이름을 복사하지 말고 symbols 에서 코드로 가져온다.
+    과거 이름은 kiwoom_listing(날짜별)에 남는다."""
     frames = []
     for f in sorted((DATA_DIR / "raw" / "marcap").glob("marcap-*.parquet")):
         d = pd.read_parquet(f, columns=["Code", "Name", "Market", "Date"])
@@ -150,7 +153,7 @@ def register_all_kr(con) -> int:
     if lst.exists():
         l = pd.read_csv(lst, dtype={"code": str}).rename(
             columns={"code": "Code", "name": "Name", "market": "Market"})
-        l["Date"] = pd.Timestamp.today()
+        l["Date"] = pd.Timestamp.fromtimestamp(lst.stat().st_mtime)   # 스냅샷 날짜. 오늘로 두면 옛 이름이 키움 이름을 덮는다
         frames.append(l[["Code", "Name", "Market", "Date"]])
     # 키움 종목목록(매일 수집, kiwoom_kr.Kiwoom.listing) = 신규 상장·ETF 의 출처. marcap 저장소가 사라진 뒤
     # (2026-11) 이것이 없으면 새로 상장한 종목이 symbols 에 안 들어가 RS·셋업(IPO 등) 판정에서 빠졌다.
@@ -167,7 +170,7 @@ def register_all_kr(con) -> int:
     names["Market"] = names["Market"].str.replace(" GLOBAL", "", regex=False)
     names["Asset"] = names["Market"].map({"ETF": "etf"}).fillna("stock")
     con.register("_n", names)
-    con.execute("DELETE FROM symbols WHERE origin = 'krx_all'")
+    # 기존 행은 지우지 않는다: 원본 파일(marcap)이 없는 곳에서 돌아도 상장폐지 종목 이름이 사라지지 않게
     n = con.execute("""
         INSERT INTO symbols (id, market, asset_class, subclass, name, currency, unit, source,
                              ticker, active, origin)
@@ -179,6 +182,12 @@ def register_all_kr(con) -> int:
     # 유니버스 종목(kr_sector_map)도 시장 구분을 subclass 에 채움
     con.execute("""UPDATE symbols s SET subclass = n.Market FROM _n n
                    WHERE s.id = n.Code AND s.market = 'KR' AND s.asset_class = 'stock'""")
+    # 이미 있는 종목도 최신 이름으로 (2026-12-21 동국제약 → DK센텔리안: 새 종목만 넣어 옛 이름이 남았다)
+    renamed = con.execute("""UPDATE symbols s SET name = n.Name FROM _n n
+        WHERE s.id = n.Code AND s.market = 'KR' AND s.asset_class IN ('stock', 'etf')
+          AND n.Name IS NOT NULL AND s.name IS DISTINCT FROM n.Name""").fetchone()[0]
+    if renamed:
+        print(f"  [종목명] 바뀐 이름 {renamed}개 반영")
     con.unregister("_n")
     return n
 
