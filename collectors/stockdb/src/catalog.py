@@ -14,6 +14,7 @@ from pathlib import Path
 import pandas as pd
 
 from .prices.db import connect
+from .prices.kiwoom_flows import STOCK_DDL
 from .universe.config import DATA_DIR, ROOT
 
 DOC_PATH = ROOT / "docs" / "DATA_DICTIONARY.md"
@@ -32,7 +33,17 @@ TABLES = {
     "bars_weekly": "주봉(ISO 주, 월~일) OHLCV + 주봉 이동평균. 수정주가 기준.",
     "bars_monthly": "월봉 OHLCV + 월봉 이동평균. 수정주가 기준.",
     "collect_log": "수집 실행 기록(작업, 상태, 행 수, 날짜 범위).",
+    "stock_flows": "종목별 일별 투자자 순매수(백만원). venue: KRX(하루 전체) / AL(KRX+NXT 통합, 2025-03-04~). 현재 상장 종목만. 조회는 v_flows.",
+    "market_flows": "코스피·코스닥 전체 일별 투자자·프로그램 순매수(억원). venue: KRX / AL(KRX+NXT 통합).",
     "rs_daily": "한국 코스피·코스닥 보통주 RS(IBD 방식). 날짜별 전 종목 백분위 0~99. 매 실행 시 전체 재생성.",
+}
+
+FLOW_COLUMNS = {
+    "venue": "KRX(하루 전체, 정규장만이 아님) / AL(KRX+NXT 통합)",
+    "indiv": "개인", "frgn": "외국인(기타외국인 제외)", "inst": "기관계 = fin_inv+insur+trust+etc_fin+bank+pension+pef+natn",
+    "fin_inv": "금융투자", "insur": "보험", "trust": "투신", "etc_fin": "기타금융(시장은 종신금)", "bank": "은행",
+    "pension": "연기금등", "pef": "사모펀드", "natn": "국가", "corp": "기타법인", "natfor": "내외국인(기타외국인)",
+    "prog_arb": "프로그램 차익", "prog_nonarb": "프로그램 비차익", "prog_total": "프로그램 전체",
 }
 
 COLUMNS = {
@@ -79,6 +90,7 @@ COLUMNS = {
         "rs_3m": "63거래일 수익률 백분위", "rs_6m": "126거래일 수익률 백분위",
         "rs_12m": "252거래일 수익률 백분위",
     },
+    "stock_flows": FLOW_COLUMNS, "market_flows": FLOW_COLUMNS,
     "bars_weekly": {
         "period_start": "주 시작일(월요일)", "date": "그 주 마지막 거래일", "n_days": "그 주 거래일 수",
         "volume": "수정 거래량 합", "value": "거래대금 합", "ma10": "10주 이동평균",
@@ -92,7 +104,8 @@ COLUMNS = {
 }
 
 VIEWS = {
-    "v_daily": "일봉 통합 조회: 종목정보 + 수정 OHLCV + 거래대금·시총 + 일봉 지표 + 한국 섹터(스탁이지 대·중분류)",
+    "v_daily": "일봉 통합 조회: 종목정보 + 수정 OHLCV + 거래대금·시총 + 일봉 지표 + 한국 섹터(스탁이지 대·중분류) + 투자자 순매수(원)",
+    "v_flows": "종목별 투자자 순매수(원). 이름 그대로 = KRX, _al = KRX+NXT 통합(없으면 KRX 값)",
     "v_weekly": "주봉 통합 조회: 종목정보 + 수정 OHLCV + 주봉 지표",
     "v_monthly": "월봉 통합 조회: 종목정보 + 수정 OHLCV + 월봉 지표",
     "v_prices_adj": "수정주가 뷰(원천 prices_daily × adj_factor)",
@@ -100,7 +113,7 @@ VIEWS = {
     "v_symbols": "종목 마스터 + 한국 섹터(스탁이지 대·중분류) + 시세 보유 기간",
 }
 
-VIEW_SQL = """
+VIEW_SQL = STOCK_DDL + """
 CREATE OR REPLACE VIEW v_symbols AS
 SELECT s.*, m.se_l AS sector_name, m.se_m AS sub_sector,
        p.first_date, p.last_date, p.n_days
@@ -117,10 +130,12 @@ SELECT p.symbol_id, s.name, s.market, s.asset_class, m.se_l AS sector_name, m.se
        i.vol_ma50, i.value_ma20, i.high_52w, i.low_52w,
        p.close / i.high_52w - 1 AS dd_52w,
        i.ret_1m, i.ret_3m, i.ret_6m, i.ret_12m, i.mtt_px,
-       r.rs, r.rs_1m, r.rs_3m, r.rs_6m, r.rs_12m, r.mtt
+       r.rs, r.rs_1m, r.rs_3m, r.rs_6m, r.rs_12m, r.mtt,
+       f.frgn, f.inst, f.indiv, f.frgn_al, f.inst_al, f.indiv_al   -- 순매수(원). 장 마감 뒤에 나오는 값
 FROM v_prices_adj p
 LEFT JOIN ind_daily i USING (symbol_id, date)
 LEFT JOIN rs_daily r USING (symbol_id, date)
+LEFT JOIN v_flows f USING (symbol_id, date)
 LEFT JOIN symbols s ON s.id = p.symbol_id
 LEFT JOIN se_sector_map m ON m.code = p.symbol_id;
 

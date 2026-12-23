@@ -58,3 +58,17 @@ python cloud_update.py --region all
   `STOCKDB_DATA\xval` 에 쓴다. 클라우드 xval 스킬(평일 18:47)은 스탁이지 화면을 모아 `xval_setups.py compare`·`xval_predict.py score`·`xval_fit.py` 로
   파일만 비교한다(DB 를 받거나 다시 계산하지 않음). PC 가 그날 실패하면 비교는 다음 실행으로 밀린다.
 - 정규장 일봉 백필: `python -m src.prices.kiwoom_kr backfill --venue reg --start 2026-09-14` (이미 받은 날은 건너뜀).
+
+## 투자자별 순매수(수급)
+
+| 테이블 | 내용 | 단위 |
+|---|---|---|
+| `stock_flows` | 종목별(현재 상장 주식, ETF 제외), 2016-01~ | 백만원 |
+| `market_flows` | 코스피·코스닥 전체 + 프로그램 | 억원 |
+
+- `venue`: `KRX` = KRX 하루 전체, `AL` = KRX+NXT 통합(2025-03-04~). 키움은 15:30까지만의 수급을 주지 않는다.
+- 조회는 원 단위 뷰 `v_flows`(투자자 전체)나 `v_daily`(외국인·기관·개인)로 한다. `frgn` = KRX, `frgn_al` = 통합(없으면 KRX).
+- 당일 수급은 장 마감 뒤에 나온다. 당일 종가 매수 신호에 쓰면 미래참조다.
+- 상장폐지 종목은 키움이 과거 수급을 주지 않아 빠져 있다.
+- 매일: 시장은 시세 수집 끝에, 종목은 20:15 실행이 게시 뒤 약 20분. 빠진 날·합 불일치는 `logs\daily.log` 의 '수급 검사' 줄에 나온다.
+- 백필·이어받기: `python -m src.prices.kiwoom_flows stocks --start 2016-01-01`, `... market --start 2016-01-01`.

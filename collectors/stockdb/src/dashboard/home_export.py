@@ -128,7 +128,8 @@ def _breadth(con, mkt_name, asof):
 def _flows(con, mkt):
     if not con.execute("SELECT 1 FROM duckdb_tables() WHERE table_name = 'market_flows'").fetchone():
         return None
-    r = con.execute("SELECT * EXCLUDE (market, fetched_at) FROM market_flows WHERE market = ? ORDER BY date DESC LIMIT 1",
+    r = con.execute("SELECT date, frgn, inst, indiv, corp, prog_arb, prog_nonarb, prog_total FROM market_flows "
+                    "WHERE market = ? AND venue = 'KRX' ORDER BY date DESC LIMIT 1",
                     [mkt]).df()
     if r.empty:
         return None
