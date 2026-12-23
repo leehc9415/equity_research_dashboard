@@ -166,7 +166,7 @@ def _market(con, mkt, sym, name, listing_name):
         "ret_1y": _r(c[last] / y["close"].iloc[0] - 1, 4),
         "spark": [_r(x, 2) for x in wk.tolist()],
         "breadth": breadth, "flows": _flows(con, mkt), "signal": sig,
-        "bars": {"t": t[-BARS:], "o": [_r(x, 2) for x in b["open"]], "h": [_r(x, 2) for x in b["high"]],
+        "bars": {"t": t[-BARS:], "m": [_r(x, 2) for x in ma20[-BARS:]], "o": [_r(x, 2) for x in b["open"]], "h": [_r(x, 2) for x in b["high"]],
                  "l": [_r(x, 2) for x in b["low"]], "c": [_r(x, 2) for x in b["close"]],
                  "v": [_r(x / 1e12, 3) for x in b["value"].fillna(0)]},   # 거래대금(조 원)
     }

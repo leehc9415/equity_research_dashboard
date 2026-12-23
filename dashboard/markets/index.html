@@ -1385,6 +1385,10 @@ function hmChart(el, m){
   HM_CHARTS.push(chart);
   const cs = chart.addSeries(LW.CandlestickSeries, {upColor: up, downColor: dn, borderUpColor: up, borderDownColor: dn, wickUpColor: up, wickDownColor: dn, priceLineVisible: false});
   cs.setData(x.t.map((t, i) => ({time: t, open: x.o[i], high: x.h[i], low: x.l[i], close: x.c[i]})));
+  if (x.m){   // 20일 이동평균선
+    const ms = chart.addSeries(LW.LineSeries, {color: cssv("var(--ma)"), lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false});
+    ms.setData(x.t.map((t, i) => x.m[i] == null ? {time: t} : {time: t, value: x.m[i]}));
+  }
   const mk = (dates, pos, color, shape, text) => dates.filter(d => x.t.includes(d)).map(d => ({time: d, position: pos, color, shape, text, size: 0.6}));
   const marks = [...mk(s.dist_dates, "aboveBar", dn, "circle", ""), ...mk(s.marks.ftd, "belowBar", up, "arrowUp", "확인"),
     ...mk(s.marks.low, "belowBar", sub, "circle", "저점"), ...mk(s.marks.day1, "belowBar", "#a0522d", "circle", "")].sort((a, b) => a.time < b.time ? -1 : 1);
@@ -1416,7 +1420,7 @@ async function renderHome(){
       <div class="note" style="margin:0">추세 = 20일선 위·아래와 20일선 방향 · 분산일 = 지수 −0.2% 이하에 거래대금 증가(25거래일, 이후 5% 넘게 오르면 소멸) · 상승 확인일 = 반등 4일째 이후 +1.25% 이상에 거래대금 증가 · 등락비율 = 20일 상승 종목 수 합 ÷ 하락 합 × 100 · 금액 억원</div></div>
     <div class="hm-ch">${H.markets.map((m, i) => { const b = m.bars, r = b.c[b.c.length - 1] / b.c[0] - 1;
       return `<div class="hm-cc"><div class="hd"><b>${m.name} · 최근 3개월</b><span>${hmMD(b.t[0])} – ${hmMD(b.t[b.t.length - 1])} · ${hmNum(m.close)} (${pct(m.chg_pct, 2)}) · 3개월 <b class="${cls(r)}">${pct(r, 1)}</b></span></div>
-        <div class="box" id="hmc${i}"></div><div class="note" style="margin:2px 4px 0">파란 점 = 유효 분산일(파란 막대 = 3개월 내 분산일) · 확인 = 상승 확인일 · 저점 = 기준 저점 · 갈색 = 반등 1일째 · 아래 = 거래대금(조 원, 점선 20일 평균)</div></div>`; }).join("")}</div>`;
+        <div class="box" id="hmc${i}"></div><div class="note" style="margin:2px 4px 0">주황선 = 20일선 · 파란 점 = 유효 분산일(파란 막대 = 3개월 내 분산일) · 확인 = 상승 확인일 · 저점 = 기준 저점 · 갈색 = 반등 1일째 · 아래 = 거래대금(조 원, 점선 20일 평균)</div></div>`; }).join("")}</div>`;
   // 검색 → 종목차트
   const q = $("#hmq"), sug = $("#hmsug"); let hits = [], hi = 0;
   const go = c => { if (c) location.hash = "#sc/" + c; };
