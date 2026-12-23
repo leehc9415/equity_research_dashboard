@@ -187,8 +187,17 @@
   "raw": "12.3",
   "source": "ForexFactory"
  },
+ "2026-12-23|US_CLAIMS.icsa": {
+  "captured": "2026-12-23T20:02:01+00:00",
+  "forecast": 190000.0,
+  "previous": "181K",
+  "raw": "190K",
+  "source": "ForexFactory"
+ },
  "2026-12-23|US_PCE.core_mom": {
-  "captured": "2026-12-23T03:45:40+00:00",
+  "actual": 0.2,
+  "actualCaptured": "2026-12-24",
+  "captured": "2026-12-23T20:02:01+00:00",
   "forecast": 0.2,
   "previous": "0.3%",
   "raw": "0.2%",
