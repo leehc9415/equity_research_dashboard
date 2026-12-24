@@ -204,6 +204,8 @@
   "source": "ForexFactory"
  },
  "2026-12-24|US_CLAIMS.icsa": {
+  "actual": 181000.0,
+  "actualCaptured": "2026-12-25",
   "captured": "2026-12-23T03:45:40+00:00",
   "forecast": 190000.0,
   "previous": "181K",
