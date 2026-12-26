@@ -130,6 +130,9 @@ def evaluate(con, day: str) -> dict:
         vc = S._vcp(h[o140:], l[o140:], c[o140:], v[o140:], t - o140, swing) if t >= 60 else None
         if not vf and not vc:
             vf.append("수축 패턴·거래량 수축 불충족")
+        rc = S._rng_contract(h, l, c, t)
+        if not rc <= 0.95:
+            vf.append(f"고저폭 수축 {rc:.2f} (>0.95)")
         why["vcp"] = vf
         # cup
         cf = []
