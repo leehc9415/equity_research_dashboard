@@ -114,9 +114,11 @@ def evaluate(con, day: str) -> dict:
         f = failed_px + ([] if R >= 70 else [f"RS {R:.0f}<70"]) + ([] if R >= 78 else [f"RS {R:.0f}<78"]) \
             + ([] if R1 >= 78 else [f"RS1M {R1:.0f}<78"]) + ([] if c[t] >= 0.80 * h52 else [f"52주 고점 대비 {info['gap52']:.1f}% (<−20%)"])
         why["lead"] = f
-        # trend (setup_export._trend 와 같은 정의)
+        # trend (setup_export._trend v2 와 같은 정의, 2026-12-27)
+        R3 = float(rs.at[code, "rs_3m"]) if code in rs.index and pd.notna(rs.at[code, "rs_3m"]) else np.nan
         why["trend"] = failed_px + ([] if t >= 249 else ["상장 250일 미만"]) \
-            + ([] if c[t] >= 0.79 * h52p else [f"전일까지 52주 고점 대비 {(c[t] / h52p - 1) * 100:.1f}% (<−21%)"]) \
+            + ([] if R3 >= 80 else [f"RS3M {R3:.0f}<80"]) \
+            + ([] if c[t] >= 0.82 * h52p else [f"전일까지 52주 고점 대비 {(c[t] / h52p - 1) * 100:.1f}% (<−18%)"]) \
             + ([] if 1.3 <= c[t] / l52 <= 2.5 else [f"52주 저점 대비 +{info['upl']:.0f}% (+30~150% 밖)"]) \
             + ([] if c[t] <= 1.35 * ma50 else [f"종가/50일선 {c[t] / ma50:.2f} (>1.35)"]) \
             + ([] if code not in noreit else ["리츠·외국주"])

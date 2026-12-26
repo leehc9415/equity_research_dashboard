@@ -9,9 +9,9 @@
   lead   RS 선두              MTT 충족 & RS ≥ 78 & RS 1M ≥ 78 & 종가 ≥ 전일까지 52주 고가 × 0.80 & 시총 ≥ 2,000억 & 당일 거래대금 ≥ 40억
                               (20일 평균 거래대금은 조건 아님. 우리 RS 는 스탁이지 화면보다 약 1 낮아 화면 80 ≈ 우리 78)
                               (스탁이지 '강세 선두' 24일 267건: 스탁이지 최저 20일 대금 16.4억·당일 31.5억, 2026-12-11)
-  trend  추세 시작            MTT 가격 8조건(상장 250일 이상) & 52주 저점 대비 +30~+150% & 전일까지 52주 고가 대비 −21% 이내
-                              & 종가 ≤ 50일선 × 1.35 & 시총 ≥ 500억 & 당일 거래대금 ≥ 3억 & 리츠·외국주 제외, RS 조건 없음
-                              (스탁이지 '추세 시작' 24일 235건 원점 재분석: 재현 99%, 2026-12-11)
+  trend  추세 시작 v2         MTT 가격 8조건(상장 250일 이상) & 52주 저점 대비 +30~+150% & 전일까지 52주 고가 대비 −18% 이내
+                              & 종가 ≤ 50일선 × 1.35 & RS 3M ≥ 80 & 시총 ≥ 500억 & 당일 거래대금 ≥ 4억 & 리츠·외국주 제외 (RS 12M·1M 조건 없음)
+                              (스탁이지 '추세 시작' 11-20~12-24 271건 원점 재분석, 12-16~12-24 재현 99%·정밀 56→88%, 2026-12-27)
   vcp    VCP(돌파 대기)       스윙 고점·저점 = 앞뒤 3일 중 최고 고가·최저 저가(뒤 3일 지나야 확정). 피봇 = 마지막 확정 스윙 고점의 고가.
                               수축 파동 = 최근 120거래일 최고가 날부터 센 스윙 고점 수(2026-12-15: 65→120, 네오팜 7회·방림 3회 재현). 마지막 수축 = 1 − 피봇 이후 최저 저가 ÷ 피봇.
                               조건: 이평 정배열(종가>50·150·200일선, 50>150>200일선, 200일선 상승) & 종가 ≥ 전일까지 52주 고가 × 0.8
@@ -48,12 +48,12 @@ SPARK = 60
 
 # 셋업별 유동성 기준 (시총 억, 직전 20일 평균 거래대금 억, 당일 거래대금 억). 스탁이지 교차검증에서
 # '선 아래 종목을 스탁이지가 하나도 안 고른' 증거가 충분히 쌓인 셋업만 넣는다.
-LIQ = {"lead": (2000, 0, 40), "trend": (500, 0, 3), "cup": (200, 0, 0), "vcp": (1000, 3, 0), "htf": (300, 0, 0), "pocket": (1000, 0, 20)}
+LIQ = {"lead": (2000, 0, 40), "trend": (500, 0, 4), "cup": (200, 0, 0), "vcp": (1000, 3, 0), "htf": (300, 0, 0), "pocket": (1000, 0, 20)}
 
 SETUPS = [
     ("gap", "거래량 동반 갭상승", "전일 고가 위로 갭을 띄우고 3% 이상 오르며 거래량이 50일 평균의 2배 이상"),
     ("lead", "RS 선두", "추세 템플릿을 충족하며 RS·1개월 RS 모두 78 이상, 52주 고점 근처의 시장 주도주 (시총 2,000억·당일 거래대금 40억 이상)"),
-    ("trend", "추세 시작", "이평 정배열 상승 추세에서 52주 저점 대비 +30~150%, 52주 고점 −21% 이내, 50일선에서 35% 넘게 벌어지지 않은 종목 (시총 500억·당일 거래대금 3억 이상)"),
+    ("trend", "추세 시작", "이평 정배열 상승 추세에서 52주 저점 대비 +30~150%, 52주 고점 −18% 이내, 50일선에서 35% 넘게 벌어지지 않고 3개월 RS 80 이상인 종목 (시총 500억·당일 거래대금 4억 이상)"),
     ("vcp", "VCP", "최근 고점 이후 3번 이상 수축하고 마지막 수축 10% 이하, 거래량이 직전 50일보다 줄어든 채 피봇 −6~+3% 자리 (시총 1,000억·20일 평균 거래대금 3억 이상)"),
     ("cup", "컵위드핸들", "상승 추세(이평 정배열·200일선 상승) 속 7주 이상·10~35% 조정 컵을 85~125% 회복한 뒤 5~30일 핸들(깊이 15% 이내)에서 피봇 −10~+5% 자리 (RS 65·시총 200억 이상)"),
     ("htf", "HTF 급등 깃발", "8주 안에 50% 넘게 급등한 뒤 고점 대비 25% 이내에서 거래량·변동폭이 줄며 숨 고르는 종목 (RS 80·시총 300억 이상, 52주 고점 −20% 이내, 1년 내 거래정지 이력 없음)"),
@@ -315,14 +315,18 @@ def _htf(h, l, c, v, t, ma50):
     return {"up": up * 100, "pull": pull * 100, "age": int(age), "volc": volc, "rngc": rngc, "peak": pk}
 
 
-def _trend(c, h52p, l52, ma50, mtt_px):
-    """추세 시작 (2026-12-11 원점 재분석, 스탁이지 24일 235건 재현 99%).
+def _trend(c, h52p, l52, ma50, mtt_px, rs3m):
+    """추세 시작 v2 (2026-12-27 원점 재분석, 스탁이지 11-20~12-24 271건).
 
-    c·h52p·l52·ma50 은 그날 값(종가, 전일까지 52주 고가, 52주 저가, 50일선), mtt_px 는 MTT 가격 8조건(상장 250일 이상).
-    52주 저점 대비 +30~+150% · 전일까지 52주 고가 대비 −21% 이내 · 종가 ≤ 50일선×1.35. RS 조건 없음.
-    시총 500억·당일 거래대금 3억은 LIQ, 리츠·외국주 제외는 build() 에서.
+    c·h52p·l52·ma50 은 그날 값(종가, 전일까지 52주 고가, 52주 저가, 50일선), mtt_px 는 MTT 가격 8조건(상장 250일 이상),
+    rs3m 은 그날 3개월 RS.
+    52주 저점 대비 +30~+150% · 전일까지 52주 고가 대비 −18% 이내 · 종가 ≤ 50일선×1.35 · RS 3M ≥ 80.
+    - RS 3M: 11-20 이후 스탁이지 종목 최솟값이 정확히 80 (같은 종목이 80 경계로 들락날락).
+    - 52주 고가 ×0.82(v1 0.79): 0.80~0.82 구간은 스탁이지 30건 중 4건.
+    - RS 12M·RS 1M 은 조건 아님(스탁이지 76~95, 6~98).
+    시총 500억·당일 거래대금 4억(v1 3억, 3~4억 구간 스탁이지 10%·4~5억 55%)은 LIQ, 리츠·외국주 제외는 build() 에서.
     """
-    if not (mtt_px and np.isfinite(h52p) and 1.3 <= c / l52 <= 2.5 and c >= 0.79 * h52p and c <= 1.35 * ma50):
+    if not (mtt_px and np.isfinite(h52p) and rs3m >= 80 and 1.3 <= c / l52 <= 2.5 and c >= 0.82 * h52p and c <= 1.35 * ma50):
         return None
     return {"gap52": (c / h52p - 1) * 100, "upl": (c / l52 - 1) * 100}
 
@@ -389,9 +393,9 @@ def build(con) -> dict:
     first = first.assign(d=pd.to_datetime(first["d"]).dt.date).set_index("code")["d"]
     db_start = first.min()
     days = sorted(pd.to_datetime(cal).dt.date)[-DAYS:]
-    rs = con.execute("SELECT symbol_id code, date, rs, rs_1m FROM rs_daily WHERE date >= ?", [days[0]]).df()
+    rs = con.execute("SELECT symbol_id code, date, rs, rs_1m, rs_3m FROM rs_daily WHERE date >= ?", [days[0]]).df()
     rs["date"] = pd.to_datetime(rs["date"]).dt.date
-    rs = {(r.code, r.date): (r.rs, r.rs_1m) for r in rs.itertuples(index=False)}
+    rs = {(r.code, r.date): (r.rs, r.rs_1m, r.rs_3m) for r in rs.itertuples(index=False)}
     last = days[-1]
     # 추세 시작에서 빼는 종목: 리츠(이름 끝 '리츠' 또는 스탁이지 중분류 '리츠/부동산'), 외국기업(코드 9로 시작)
     noreit = trend_excluded(con)
@@ -423,7 +427,7 @@ def build(con) -> dict:
                 for k in flags:
                     flags[k].append(False)
                 continue
-            r_rs, r_1m = rs.get((code, day), (np.nan, np.nan))
+            r_rs, r_1m, r_3m = rs.get((code, day), (np.nan, np.nan, np.nan))
             mtt_px = (t >= 220 and c[t] > ma150[t] and c[t] > ma200[t] and ma150[t] > ma200[t]
                       and ma200[t] > ma200[t - 21] and ma50[t] > ma150[t] and ma50[t] > ma200[t] and c[t] > ma50[t]
                       and c[t] >= 1.3 * l52[t] and c[t] >= 0.75 * h52p[t])
@@ -435,7 +439,7 @@ def build(con) -> dict:
             res["gap"] = (o[t] > h[t - 1] and c[t] >= c[t - 1] * 1.03 and v50 > 0 and v[t] >= 2 * v50) and \
                 {"gap": (o[t] / h[t - 1] - 1) * 100, "vx": v[t] / v50}
             res["lead"] = (mtt and r_rs >= 78 and r_1m >= 78 and c[t] >= 0.80 * h52p[t]) and {"gap52": (c[t] / h52p[t] - 1) * 100}
-            res["trend"] = (_trend(c[t], h52p[t], l52[t], ma50[t], mtt_px and t >= 249) or False) if code not in noreit else False
+            res["trend"] = (_trend(c[t], h52p[t], l52[t], ma50[t], mtt_px and t >= 249, r_3m) or False) if code not in noreit else False
             ma_ok = (t >= 220 and c[t] > ma50[t] and c[t] > ma150[t] and c[t] > ma200[t] and ma50[t] > ma150[t]
                      and ma150[t] > ma200[t] and ma200[t] > ma200[t - 21] and c[t] >= 0.8 * h52p[t])
             res["vcp"] = (_vcp(h, l, c, v, t, swing) if ma_ok else None) or False
