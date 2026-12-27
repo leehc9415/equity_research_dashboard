@@ -181,7 +181,7 @@ tr.grp td{background:var(--chip);font-weight:700;border-bottom:0;padding-top:8px
 .sc-head a{color:var(--sub);font-size:12px}
 .sc-ctl{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--card);padding:0 14px 8px}
 .sc-ctl label{font-size:12px;color:var(--sub);display:flex;gap:4px;align-items:center;cursor:pointer}
-.sc-box{position:relative;background:var(--card);border-radius:0 0 10px 10px;padding:0 6px 8px}
+.sc-box{position:relative;user-select:none;-webkit-user-select:none;background:var(--card);border-radius:0 0 10px 10px;padding:0 6px 8px}
 #scchart{height:660px}
 .sc-leg{position:absolute;left:14px;top:2px;z-index:3;font-size:12px;pointer-events:none;display:flex;gap:10px;flex-wrap:wrap;max-width:calc(100% - 90px)}
 .sc-leg b{font-weight:700}
@@ -1281,7 +1281,7 @@ function scVP(chart, series, x, onInfo){
 }
 // ---- 작도: 수평선 {id,k:"h",p} · 사선 {id,k:"t",a:[날짜,가격],b:[날짜,가격]}, 종목별로 이 브라우저에 저장
 // shortcut: 액면분할 등으로 과거 주가가 수정되면 저장한 가격은 그대로라 선이 어긋남, 자주 생기면 기준일 종가 비율로 보정
-const SCD = {tool: null, first: null, hover: null, sel: null, prim: null};
+const SCD = {tool: null, first: null, hover: null, sel: null, drag: null, prim: null};
 const SCD_KEY = "sc_draw_v1:", SCD_COL = "#e67700", SCD_HIT = 8;
 function scLines(code){ try { const a = JSON.parse(localStorage.getItem(SCD_KEY + code) || "[]"); return Array.isArray(a) ? a : []; } catch { return []; } }
 function scSaveLines(code, a){
@@ -1292,12 +1292,16 @@ function scBarOf(t, date, weekly){
   if (date < t[0]) return -Math.max(1, Math.round((Date.parse(t[0]) - Date.parse(date)) / 864e5 * (weekly ? 1 / 7 : 5 / 7)));
   let a = 0, b = t.length - 1; while (a < b){ const m = (a + b + 1) >> 1; t[m] <= date ? a = m : b = m - 1; }
   return a; }
+// 끈 봉 수를 차트 범위 안으로 제한. end: 옮기는 끝점(0·1), -1 이면 선 전체. 시작점이 차트 밖(음수)이면 좌우로는 안 옮긴다
+function scDragBars([a, b], end, step, n){
+  const lo = end === 1 ? a + 1 - b : -a, hi = end === 0 ? b - 1 - a : n - 1 - b;
+  return (end === 1 ? b : a) < 0 || lo > hi ? 0 : Math.max(lo, Math.min(hi, step)) || 0; }
 function scTool(k, msg){
-  Object.assign(SCD, {tool: k, first: null, hover: null, sel: null}); scDrawUI(msg); }
+  Object.assign(SCD, {tool: k, first: null, hover: null, sel: null, drag: null}); scDrawUI(msg); }
 function scDrawUI(msg){
   const box = $("#scdraw"); if (!box) return;
   box.querySelectorAll("button").forEach(b => { b.classList.toggle("on", b.dataset.k === SCD.tool); if (b.dataset.k === "x") b.disabled = SCD.sel == null; else b.setAttribute("aria-pressed", b.dataset.k === SCD.tool); });
-  $("#scdmsg").textContent = msg || (SCD.tool === "h" ? "그을 가격을 누르세요" : SCD.tool === "t" ? (SCD.first ? "끝점을 누르세요" : "시작점을 누르세요") : SCD.sel != null ? "선 선택됨 · ‘선 지우기’ 또는 Delete 키" : "");
+  $("#scdmsg").textContent = msg || (SCD.tool === "h" ? "그을 가격을 누르세요" : SCD.tool === "t" ? (SCD.first ? "끝점을 누르세요" : "시작점을 누르세요") : SCD.sel != null ? "선 선택됨 · 끌어서 옮기기 · Delete 키로 지우기" : "");
   if (SCD.prim && SCD.prim.p) SCD.prim.p.requestUpdate(); }
 function scErase(){
   if (SCD.sel == null) return;
@@ -1319,7 +1323,8 @@ function scAttachDraw(chart, series, x){
     const stroke = (pts, w, dash) => { ctx.beginPath(); ctx.setLineDash(dash || []); ctx.lineWidth = w; ctx.moveTo(pts[0], pts[1]); ctx.lineTo(pts[2], pts[3]); ctx.stroke(); };
     const dot = ([a, b]) => { ctx.beginPath(); ctx.arc(a, b, 4, 0, 7); ctx.fill(); };
     ctx.save(); ctx.strokeStyle = ctx.fillStyle = SCD_COL; ctx.font = "11px sans-serif"; ctx.textAlign = "right";
-    for (const l of scLines(code)){
+    for (const l0 of scLines(code)){
+      const l = SCD.drag && SCD.drag.id === l0.id ? SCD.drag : l0;
       const s = seg(l, size.width), on = l.id === SCD.sel, w = on ? 3 : 1.5; if (!s) continue;
       if (l.k === "h"){ stroke(s, w); ctx.fillText(Math.round(l.p).toLocaleString(), size.width - 4, s[1] - 4); }
       else { stroke([s[0], s[1], s[4], s[5]], w); stroke([s[4], s[5], s[2], s[3]], w, [5, 4]); if (on){ dot([s[0], s[1]]); dot([s[4], s[5]]); } }
@@ -1335,14 +1340,40 @@ function scAttachDraw(chart, series, x){
     const j = Math.max(0, Math.min(n - 1, i));
     if (j !== i && SCD.first){ const [ax, ay] = xy(SCD.first), jx = ts.logicalToCoordinate(j); if (Math.abs(pt.x - ax) > 1) y = ay + (y - ay) * (jx - ax) / (pt.x - ax); }
     const p = series.coordinateToPrice(y); return p > 0 ? [x.t[j], p] : null; };
+  const hitLine = (px, py) => scLines(code).findLast(l => { const s = seg(l, ts.width()); if (!s || px < s[0] - SCD_HIT) return false;
+    const dx = s[2] - s[0], dy = s[3] - s[1]; return Math.abs(dx * (py - s[1]) - dy * (px - s[0])) / Math.hypot(dx, dy) <= SCD_HIT; });
+  prim.hitTest = (px, py) => !SCD.tool && hitLine(px, py) ? {externalId: "draw", zOrder: "top", cursorStyle: "move"} : null;
+  // 선을 끌면 옮긴다. 차트 이동과 겹치지 않게 차트보다 먼저 이벤트를 받는다. 터치는 화면 넘기다 옮겨지지 않게 먼저 눌러 선택한 선만
+  const el = chart.chartElement(), at = e => { const q = e.touches ? e.touches[0] : e, b = el.getBoundingClientRect(); return [q.clientX - b.left, q.clientY - b.top]; };
+  const grab = e => {
+    const touch = e.type === "touchstart"; if (SCD.tool || (touch ? e.touches.length > 1 : e.button)) return;
+    const [sx, sy] = at(e); if (sx > ts.width() || sy > chart.panes()[0].getHeight()) return;
+    const l = hitLine(sx, sy); if (!l || touch && SCD.sel !== l.id) return;
+    e.stopPropagation(); if (touch) e.preventDefault();
+    SCD.sel = l.id; SCD.drag = null; scDrawUI();
+    const px = l.k === "t" && [xy(l.a), xy(l.b)], end = px ? px.findIndex(([a, b]) => Math.hypot(a - sx, b - sy) <= (touch ? 18 : 10)) : -1;
+    const from = ts.coordinateToLogical(sx), bars = px && [l.a, l.b].map(q => scBarOf(x.t, q[0], wk)), y0 = px ? null : series.priceToCoordinate(l.p);
+    const move = ev => {
+      if (SCD.sel !== l.id) return;   // Esc 로 취소됨
+      const [mx, my] = at(ev), dy = my - sy; if (touch) ev.preventDefault();
+      if (!SCD.drag && Math.hypot(mx - sx, dy) < 4) return;
+      const d = {...l}, price = y => series.coordinateToPrice(y);
+      if (!px) d.p = price(y0 + dy);
+      else {
+        const step = scDragBars(bars, end, ts.coordinateToLogical(mx) - from, n);
+        ["a", "b"].forEach((k, i) => { if (end < 0 || end === i) d[k] = [step ? x.t[bars[i] + step] : l[k][0], price(px[i][1] + dy)]; });
+      }
+      if ((px ? [d.a[1], d.b[1]] : [d.p]).every(v => v > 0)){ SCD.drag = d; prim.p.requestUpdate(); } };
+    const ev = touch ? ["touchmove", "touchend", "touchcancel"] : ["mousemove", "mouseup"];
+    const drop = e2 => {
+      ev.forEach((t, i) => window.removeEventListener(t, i ? drop : move, true));
+      const d = SCD.drag; SCD.drag = null; if (!d || e2.type === "touchcancel") return scDrawUI();
+      scDrawUI(scSaveLines(code, scLines(code).map(q => q.id === d.id ? d : q)) ? "옮겨서 저장됨" : "저장하지 못했습니다"); };
+    ev.forEach((t, i) => window.addEventListener(t, i ? drop : move, {capture: true, passive: false})); };
+  el.addEventListener("mousedown", grab, true); el.addEventListener("touchstart", grab, {capture: true, passive: false});
   chart.subscribeClick(e => {
     if (!e.point || e.paneIndex) return;
-    if (!SCD.tool){
-      const W = ts.width(), {x: px, y: py} = e.point;
-      const hit = scLines(code).findLast(l => { const s = seg(l, W); if (!s || px < s[0] - SCD_HIT) return false;
-        const dx = s[2] - s[0], dy = s[3] - s[1]; return Math.abs(dx * (py - s[1]) - dy * (px - s[0])) / Math.hypot(dx, dy) <= SCD_HIT; });
-      SCD.sel = hit ? hit.id : null; return scDrawUI();
-    }
+    if (!SCD.tool){ const hit = hitLine(e.point.x, e.point.y); SCD.sel = hit ? hit.id : null; return scDrawUI(); }
     const c = pick(e.point); if (!c) return;
     if (SCD.tool === "h") return add({k: "h", p: c[1]});
     if (!SCD.first){ SCD.first = c; return scDrawUI(); }
