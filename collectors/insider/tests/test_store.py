@@ -1,13 +1,15 @@
 """다시 쓰기 방지와 백필 이어받기 규칙."""
 import sys
 import tempfile
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import collect  # noqa: E402
-from insider.dart import DartError  # noqa: E402
+from insider.dart import Dart, DartError  # noqa: E402
 from insider.pipeline import Store  # noqa: E402
 from site_export import put  # noqa: E402
 
@@ -69,6 +71,13 @@ class StoreTest(unittest.TestCase):
                 d = FakeDart(err)
                 self.run_backfill(d)
                 self.assertEqual(d.calls, again)
+
+    def test_rate_limit_is_shared_by_threads(self):
+        d = Dart("k", pause=0.02)
+        t = time.monotonic()
+        with ThreadPoolExecutor(6) as ex:
+            list(ex.map(lambda _: d._wait(), range(13)))
+        self.assertGreaterEqual(time.monotonic() - t, 0.23)
 
     def test_max_calls_stops_between_days(self):
         self.run_backfill(FakeDart(DartError("014", "없음")), "--max-calls", "1")

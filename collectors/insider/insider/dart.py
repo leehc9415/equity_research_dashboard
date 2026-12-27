@@ -3,6 +3,7 @@ import io
 import json
 import os
 import re
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -45,6 +46,16 @@ class Dart:
         self.pause = pause
         self.retries = retries
         self.calls = 0
+        self._lock = threading.Lock()
+        self._next = 0.0
+
+    def _wait(self):
+        """모든 스레드를 합쳐 pause 초에 1회(0.12초 = 분당 500회). OpenDART 는 분당 1,000회를 넘으면 IP 를 막는다.
+        shortcut: 프로세스 하나 안에서만 센다, 수집기를 동시에 둘 이상 돌리게 되면 공유 제한이 필요하다."""
+        with self._lock:
+            at = max(self._next, time.monotonic())
+            self._next = at + self.pause
+        time.sleep(max(0, at - time.monotonic()))
 
     def _get(self, path: str, params: dict) -> bytes:
         q = urllib.parse.urlencode({"crtfc_key": self.key, **params})
@@ -52,7 +63,7 @@ class Dart:
         last = None
         for i in range(self.retries):
             try:
-                time.sleep(self.pause)
+                self._wait()
                 with urllib.request.urlopen(url, timeout=40) as r:
                     self.calls += 1
                     return r.read()
