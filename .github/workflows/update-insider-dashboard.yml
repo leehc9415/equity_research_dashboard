@@ -1,8 +1,12 @@
 name: Update insider dashboard
 
 on:
+  # 본 실행: PC 가 한국 시세를 게시(push)한 직후. Actions 봇의 push(해외 시세)는 워크플로를 깨우지 않는다.
+  push:
+    branches: [main]
+    paths: ['dashboard/markets/data/**']
   schedule:
-    # 평일 19:37 KST 본 수집, 22:37 KST 보충(늦게 올라온 공시 원문). 둘 다 최근 5일을 다시 받는다.
+    # 백업: PC 가 꺼진 날용. GitHub 예약은 5~21시간 늦게 돌 때가 많다. 모든 실행이 최근 5일을 다시 받는다.
     # 종가·이중분류는 증시데이터가 국내 장마감 뒤 갱신하는 market-charts 릴리스를 같이 쓴다.
     - cron: '37 10 * * 1-5'
     - cron: '37 13 * * 1-5'

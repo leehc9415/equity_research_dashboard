@@ -6,7 +6,8 @@ OpenDART에서 매일 내부자 지분 공시를 받아 원문을 파싱하고,
 
 ## 매일 갱신 (GitHub Actions)
 
-`.github/workflows/update-insider-dashboard.yml`이 평일 19:37·22:37(KST)에 돈다.
+`.github/workflows/update-insider-dashboard.yml`이 PC 가 한국 시세를 게시한 직후(15:40·20:15 실행 뒤) 돈다.
+평일 19:37·22:37 예약은 PC 가 꺼진 날의 백업이며 GitHub 사정으로 몇 시간씩 늦게 돈다.
 
 1. 최근 5일 공시를 다시 받아 `data/days/`(커밋됨)에 쌓는다. 원문 캐시는 저장하지 않는다(`--no-raw`).
 2. 종가·이중분류·시총은 증시데이터가 올리는 `market-charts` 릴리스의 charts.zip(종목차트 파일)을 풀어 `--price-db`로 넘긴다.
@@ -33,7 +34,7 @@ copy .env.example .env      (Windows)  /  cp .env.example .env
 | `python site_export.py ../../dashboard/insider` | 웹 대시보드로 내보내기 |
 | `python -m unittest discover tests` | 실제 공시 샘플로 파서·규칙 테스트 |
 
-옵션: `--workers 4`(원문 동시 다운로드 수), `--feed-days 120`(화면 기간), `--no-raw`(원문 캐시 저장 안 함), `--price-db`(종가 DuckDB 파일 또는 종목차트 폴더).
+옵션: `--workers 4`(원문 동시 다운로드 수), `--feed-days 120`(화면 기간), `--no-raw`(원문 캐시 저장 안 함), `--max-calls`(호출 상한), `--data-root`(data/ 와 .env 위치), `--price-db`(종가 DuckDB 파일 또는 종목차트 폴더).
 평일 하루치는 대상 공시 70~210건이고, 원문을 받는 데 2~4분 걸립니다. 일일 한도(2만 건)에 걸리면 저장 후 멈추고 다음 실행 때 이어서 받습니다.
 
 ## 수집 대상
@@ -70,7 +71,7 @@ copy .env.example .env      (Windows)  /  cp .env.example .env
 
 ```
 data/days/YYYY/YYYYMMDD.json.gz 하루치 전체(보고서 메타, 거래 행, 거래계획, 오류)
-data/raw/                       공시 원문 캐시(규칙을 바꿔 재분류할 때 사용)
+data/raw/YYYY/<접수번호>.xml.gz  공시 원문 캐시(규칙을 바꿔 재분류할 때 사용)
 viewer/data/main.js             내부자 매매(하루·사람·유형 묶음)·증여·거래계획·종목 정보
 viewer/data/bulk.js             외부 5% 대량보유(보고서 단위)
 viewer/cdata/<코드>.js          기업 페이지: 종가 + 그 종목 내부자 공시 낱개 + 지분율 보고

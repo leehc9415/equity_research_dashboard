@@ -1,0 +1,80 @@
+"""다시 쓰기 방지와 백필 이어받기 규칙."""
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import collect  # noqa: E402
+from insider.dart import DartError  # noqa: E402
+from insider.pipeline import Store  # noqa: E402
+from site_export import put  # noqa: E402
+
+ROW = dict(rcept_no="20200102000001", rcept_dt="20200102", corp_cls="Y", corp_name="가", corp_code="1",
+           report_nm="임원ㆍ주요주주특정증권등소유상황보고서")
+
+
+class FakeDart:
+    def __init__(self, err):
+        self.err, self.calls = err, 0
+
+    def list_filings(self, date, ty):
+        return [ROW] if ty == "D" else []
+
+    def document(self, no):
+        self.calls += 1
+        raise self.err
+
+
+class StoreTest(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.root = Path(t.name)
+
+    def test_day_kept_when_only_collected_at_differs(self):
+        s = Store(self.root)
+        s.write_day("20200102", dict(collected_at="a", txs=[1]))
+        s.write_day("20200102", dict(collected_at="b", txs=[1]))
+        self.assertEqual(s.read_day("20200102")["collected_at"], "a")
+        s.write_day("20200102", dict(collected_at="c", txs=[2]))
+        self.assertEqual(s.read_day("20200102")["collected_at"], "c")
+
+    def test_raw_roundtrip_and_old_uncompressed(self):
+        s = Store(self.root)
+        s.put_raw("20200102000001", b"<a/>")
+        self.assertEqual(s.get_raw("20200102000001"), b"<a/>")
+        s.raw_path("20200102000002").write_bytes(b"<b/>")
+        self.assertEqual(s.get_raw("20200102000002"), b"<b/>")
+
+    def test_put_ignores_stamp_only(self):
+        f = self.root / "x.js"
+        a = 'window.C={"meta":{"generated_at":"1","range":["1","2"],"price_last":"p"},"v":1};'
+        put(f, a)
+        put(f, a.replace('"generated_at":"1","range":["1","2"]', '"generated_at":"2","range":["2","3"]'))
+        self.assertEqual(f.read_text(encoding="utf-8"), a)
+        put(f, a.replace('"p"', '"q"'))
+        self.assertIn('"q"', f.read_text(encoding="utf-8"))
+
+    def run_backfill(self, dart, *extra):
+        with mock.patch.object(collect, "Dart", lambda key: dart), mock.patch.object(collect, "load_api_key"), \
+                mock.patch.object(collect, "MIN_FREE", 0):
+            collect.main(["--from", "20200102", "--to", "20200103", "--data-root", str(self.root), "--no-feed", *extra])
+
+    def test_backfill_retries_connection_errors_only(self):
+        for err, again in ((OSError("끊김"), 2), (DartError("014", "없음"), 0)):
+            with self.subTest(err=err):
+                self.run_backfill(FakeDart(err), "--force")
+                d = FakeDart(err)
+                self.run_backfill(d)
+                self.assertEqual(d.calls, again)
+
+    def test_max_calls_stops_between_days(self):
+        self.run_backfill(FakeDart(DartError("014", "없음")), "--max-calls", "1")
+        self.assertTrue(Store(self.root).day_path("20200102").exists())
+        self.assertFalse(Store(self.root).day_path("20200103").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -4,12 +4,14 @@
   python collect.py                       # 최근 3일 다시 수집 + feed 갱신
   python collect.py --date 20261106       # 하루
   python collect.py --from 20260901 --to 20261106   # 기간(이미 받은 날은 건너뜀)
+  python collect.py --from 20200101 --to 20260806 --data-root D --max-calls 16000 --no-feed   # 과거 백필(날마다 이어서)
   python collect.py --feed-only           # 수집 없이 feed만 다시 만들기
 
 API 키는 환경변수 OPENDART_API_KEY 또는 이 폴더의 .env 파일에서 읽는다.
 """
 import argparse
 import datetime as dt
+import shutil
 import sys
 from pathlib import Path
 
@@ -19,6 +21,7 @@ from insider.pipeline import Store, collect_day
 
 ROOT = Path(__file__).resolve().parent
 KST = dt.timezone(dt.timedelta(hours=9))
+MIN_FREE = 2.5e9   # 디스크 여유가 이보다 적으면 수집을 멈춘다
 
 
 def daterange(a: dt.date, b: dt.date):
@@ -42,13 +45,17 @@ def main(argv=None):
     ap.add_argument("--no-estimate", action="store_true", help="단가 없는 거래의 종가 추정 안 함")
     ap.add_argument("--workers", type=int, default=4, help="원문 동시 다운로드 수")
     ap.add_argument("--no-raw", action="store_true", help="공시 원문 캐시를 저장하지 않음")
+    ap.add_argument("--max-calls", type=int, help="이만큼 호출하면 멈춤(같은 키를 쓰는 매일 수집 몫을 남김)")
+    ap.add_argument("--data-root", type=Path, default=ROOT, help="data/ 와 .env 가 있는 폴더(기본: 이 폴더)")
     a = ap.parse_args(argv)
+    if a.data_root != ROOT and not a.no_feed:
+        ap.error("--data-root 는 --no-feed 와 함께 쓴다")
 
     today = dt.datetime.now(KST).date()
-    store = Store(ROOT, keep_raw=not a.no_raw)
+    store = Store(a.data_root, keep_raw=not a.no_raw)
 
     if not a.feed_only:
-        dart = Dart(load_api_key(ROOT))
+        dart = Dart(load_api_key(a.data_root))
         if a.date:
             dates, force = [dt.datetime.strptime(a.date, "%Y%m%d").date()], True
         elif a.start:
@@ -59,8 +66,15 @@ def main(argv=None):
             dates, force = [today - dt.timedelta(days=i) for i in range(a.recent - 1, -1, -1)], True
         for d in dates:
             ds = f"{d:%Y%m%d}"
-            if not force and store.day_path(ds).exists():
-                continue
+            if not force:
+                old = store.read_day(ds)
+                if old and not any(e.get("retry") for e in old["errors"]):
+                    continue
+            if a.max_calls and dart.calls >= a.max_calls:
+                print(f"호출 {a.max_calls}회를 채워 {ds} 앞에서 멈춥니다. 다음 실행 때 이어서 받습니다.")
+                break
+            if shutil.disk_usage(a.data_root).free < MIN_FREE:
+                sys.exit(f"디스크 여유가 {MIN_FREE / 1e9}GB 아래라 {ds} 앞에서 멈춥니다.")
             try:
                 collect_day(dart, store, ds, workers=a.workers)
             except LimitExceeded:

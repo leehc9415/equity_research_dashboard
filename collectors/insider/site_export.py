@@ -7,6 +7,7 @@ viewer/ 화면과 데이터를 복사하되, 기업 파일(cdata)에서 종가 �
 같은 종가를 두 번 올릴 필요가 없다(기업 파일 17MB → 6MB 안팎).
 """
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -16,6 +17,16 @@ VIEWER = ROOT / "viewer"
 PAGES = ["trades.html", "gifts.html", "bulk.html", "company.html", "common.js", "common.css"]
 
 
+STAMP = re.compile(r'"generated_at":"[^"]*","range":\[[^\]]*\],')
+
+
+def put(dst: Path, text: str) -> None:
+    """생성 시각·조회 기간만 다르면 다시 쓰지 않는다(공시가 없는 날 기업 파일 1,400여 개가 커밋되지 않게)."""
+    if dst.exists() and STAMP.sub("", dst.read_text(encoding="utf-8"), count=1) == STAMP.sub("", text, count=1):
+        return
+    dst.write_text(text, encoding="utf-8")
+
+
 def strip_prices(src: Path, dst: Path) -> None:
     s = src.read_text(encoding="utf-8")
     head, body = s.split("=", 1)
@@ -23,19 +34,17 @@ def strip_prices(src: Path, dst: Path) -> None:
     p = d.pop("prices", None) or {}
     if p.get("mcap") and p.get("c"):
         d["shares"] = round(p["mcap"] / p["c"][-1])   # 시총은 웹 차트의 최신 종가 × 주식수로 다시 계산
-    dst.write_text(head + "=" + json.dumps(d, ensure_ascii=False, separators=(",", ":")) + ";\n", encoding="utf-8")
+    put(dst, head + "=" + json.dumps(d, ensure_ascii=False, separators=(",", ":")) + ";\n")
 
 
 def export(out: Path) -> None:
     (out / "data").mkdir(parents=True, exist_ok=True)
     cdir = out / "cdata"
-    if cdir.exists():
-        shutil.rmtree(cdir)
-    cdir.mkdir()
+    cdir.mkdir(exist_ok=True)
     for f in PAGES:
         shutil.copy2(VIEWER / f, out / f)
     for f in ("main.js", "bulk.js"):
-        shutil.copy2(VIEWER / "data" / f, out / "data" / f)
+        put(out / "data" / f, (VIEWER / "data" / f).read_text(encoding="utf-8"))
     n, idx = 0, []
     for f in sorted((VIEWER / "cdata").glob("*.js")):
         if f.name == "index.js":
@@ -46,6 +55,10 @@ def export(out: Path) -> None:
         d = json.loads(s.split("=", 1)[1].rstrip().rstrip(";"))
         idx.append([d["code"], (d.get("corp") or [d["code"]])[0]])
     (cdir / "index.js").write_text("window.CIDX=" + json.dumps(idx, ensure_ascii=False, separators=(",", ":")) + ";\n", encoding="utf-8")
+    keep = {f"{code}.js" for code, _ in idx} | {"index.js"}
+    for f in cdir.glob("*.js"):
+        if f.name not in keep:
+            f.unlink()   # 조회 기간에서 빠진 기업
     size = sum(p.stat().st_size for p in out.rglob("*") if p.is_file())
     print(f"내보냄: {out} · 기업 파일 {n}개 · 합계 {size / 1e6:.1f}MB")
 

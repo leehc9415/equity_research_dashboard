@@ -36,18 +36,26 @@ class Store:
 
     def get_raw(self, rcept_no):
         p = self.raw_path(rcept_no)
-        return p.read_bytes() if p.exists() else None
+        gz = p.with_name(p.name + ".gz")
+        if gz.exists():
+            return gzip.decompress(gz.read_bytes())
+        return p.read_bytes() if p.exists() else None   # 압축 전에 받아 둔 원문
 
     def put_raw(self, rcept_no, raw):
         if self.keep_raw:
             p = self.raw_path(rcept_no)
             p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_bytes(raw)
+            tmp = p.with_name(p.name + ".tmp")   # 쓰다 꺼져도 깨진 .gz 가 남지 않게
+            tmp.write_bytes(gzip.compress(raw, mtime=0))
+            tmp.replace(p.with_name(p.name + ".gz"))
 
     def write_day(self, date, obj):
         p = self.day_path(date)
         p.parent.mkdir(parents=True, exist_ok=True)
         data = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        old = self.read_day(date)
+        if old and {**old, "collected_at": None} == {**json.loads(data), "collected_at": None}:
+            return p  # 수집 시각만 다르면 그대로 둔다(커밋에 헛 변경이 안 생기게)
         p.write_bytes(gzip.compress(data, mtime=0))  # mtime=0: 내용이 같으면 파일도 같게
         return p
 
@@ -164,7 +172,8 @@ def collect_day(dart: Dart, store: Store, date: str, log=print, workers: int = 4
             plans += p
         except Exception as e:  # 한 건 실패로 하루 전체를 버리지 않는다
             errors.append(dict(rcept_no=r["rcept_no"], report_nm=r["report_nm"],
-                               corp_name=r["corp_name"], error=repr(e)[:300]))
+                               corp_name=r["corp_name"], error=repr(e)[:300],
+                               retry=raw is None and not isinstance(e, DartError)))   # 연결 오류: 백필이 다시 받는다
     counts = {}
     for t in txs:
         counts[t["view"]] = counts.get(t["view"], 0) + 1
