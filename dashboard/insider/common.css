@@ -55,6 +55,10 @@ nav.top{display:flex;gap:4px;margin-left:auto}
 nav.top a{padding:5px 12px;border-radius:6px;color:var(--sub);font-weight:600}
 nav.top a.on{background:var(--ink);color:#fff}
 tr.click{cursor:pointer}
+.big{color:var(--gift);font-weight:700}
+tr.major td{background:#f6f2fe}
+tr.major:hover td{background:#efe9fd}
+tr.major td:first-child{box-shadow:inset 3px 0 0 var(--gift)}
 .badge{display:inline-block;border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:11px;color:var(--sub);margin-left:4px}
 .badge.loan{border-color:#f3c3a0;color:var(--warn)}
 .panel{margin-bottom:14px}

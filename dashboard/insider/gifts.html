@@ -19,10 +19,10 @@
 <script src="common.js"></script>
 <script>
 const KEY='insider-gifts';
-const S = loadState(KEY, {kind:'all', days:90, groups:GROUPS.slice(), market:'', minEok:0, noLate:false, view:'event', q:''});
+const S = loadState(KEY, {kind:'all', days:90, groups:GROUPS.slice(), market:'', minEok:0, noLate:false, major:false, view:'event', q:''});
 S.groups = new Set(S.groups);
 const ST = {event:{}, corp:{}};
-const save = () => saveState(KEY, S, ['kind','days','groups','market','minEok','noLate','view']);
+const save = () => saveState(KEY, S, ['kind','days','groups','market','minEok','noLate','major','view']);
 $('#nav').outerHTML = nav('gifts.html');
 $('#meta').textContent = metaText();
 
@@ -61,6 +61,24 @@ EVENTS.forEach(e=>{
   e.note = note; e.recipText = names.length ? names.join(', ') : rtext;
 });
 
+// 주요 증여: 금액 10억원 이상 또는 지분 1%p 이상. 넘은 칸은 색, 둘 다 넘으면 행 강조
+const BIG_AMT = 10e8, BIG_PCT = 1;
+const mark = (r, amt, pct) => { r.bigAmt = amt>=BIG_AMT; r.bigPct = pct>=BIG_PCT; r.rowCls = r.bigAmt&&r.bigPct ? 'major' : ''; return r; };
+const isMajor = r => r.bigAmt || r.bigPct;
+const big = (txt, on, sum) => on ? `<span class="big">${txt}</span>${sum?`<div class="rel" title="같은 날 같은 증여자 합계">합 ${sum}</div>`:''}` : txt;
+// 같은 날 같은 사람이 여러 줄로 나눠 준 증여는 합쳐서 판단한다
+const DAYS = new Map();
+EVENTS.forEach((e,i)=>{
+  const k = [e.stock_code, e.date, e.kind, e.giver || '#'+i].join('|');
+  let g = DAYS.get(k); if(!g) DAYS.set(k, g = {rows:[], amt:0, pct:0});
+  e.day = g;
+  // 다른 보고서에 또 실린 같은 증여(수량·수증자 같음)는 한 번만 센다
+  if(g.rows.some(x=>x.rcept_no!==e.rcept_no && x.qty===e.qty && (x.recipText===e.recipText || !x.recipText || !e.recipText))) return;
+  g.rows.push(e); g.amt += e.amount||0; g.pct += e.pct||0;
+});
+EVENTS.forEach(e=>mark(e, e.day.amt, e.day.pct));
+const daySum = (e, txt) => e.day.rows.length>1 ? txt : '';
+
 function base(){
   const from = S.days ? daysAgo(S.days) : '';
   return EVENTS.filter(e => (!from || e.rcept_dt>=from) && S.groups.has(e.holder_group||'기타')
@@ -86,29 +104,33 @@ function bars(){
   $('#bar2').innerHTML = `<span class="lbl">증여자</span>` + GROUPS.map(g=>`<span class="chip ${S.groups.has(g)?'on':''}" data-g="${g}">${g}</span>`).join('')
     + marketSelect(S.market)
     + `<span class="lbl">최소 금액</span><input type="number" id="minEok" min="0" step="0.5" value="${S.minEok||''}" placeholder="억원">`
-    + `<label class="toggle"><input type="checkbox" id="noLate" ${S.noLate?'checked':''}>늦은 보고(30일+) 제외</label>`;
+    + `<label class="toggle"><input type="checkbox" id="noLate" ${S.noLate?'checked':''}>늦은 보고(30일+) 제외</label>`
+    + `<label class="toggle" title="금액 10억원 이상 또는 지분 1%p 이상 (같은 날 같은 증여자는 합산)"><input type="checkbox" id="major" ${S.major?'checked':''}>주요 증여만</label>`;
   bindSeg('days', v=>{S.days=+v; go();}); bindSeg('view', v=>{S.view=v; go();}); bindSeg('kind', v=>{S.kind=v; go();});
   $('#q').oninput = e=>{S.q=e.target.value; draw();};
   $$('[data-g]').forEach(e=>e.onclick=()=>{ const g=e.dataset.g; S.groups.has(g)?S.groups.delete(g):S.groups.add(g); go(); });
   $('#mk').onchange = e=>{S.market=e.target.value; go();};
   $('#minEok').oninput = e=>{S.minEok=+e.target.value||0; save(); draw();};
   $('#noLate').onchange = e=>{S.noLate=e.target.checked; go();};
+  $('#major').onchange = e=>{S.major=e.target.checked; go();};
 }
 
 const recipCell = e => `<div class="who">${esc(e.recipText)}</div>`;
 const pp = v => v ? (v>=0.005?v.toFixed(2):'<0.01') : '';
 
 function draw(){
-  const E = base(); cards(E);
+  let E = base();
   const el = $('#table');
   if(S.view==='event'){
+    if(S.major) E = E.filter(isMajor);
+    cards(E);
     renderTable(el, [
       ['공시일',e=>e.rcept_dt,e=>e.rcept_dt+e.rcept_no],['증여일',dateCell,e=>e.date||''],['종목',corpCell,e=>e.corp_name],['산업',secCell,secKey],
       ['증여자',e=>`<div class="who">${esc(e.giver)}</div>`,e=>e.giver],
       ['구분',e=>esc(e.holder_group||''),e=>e.holder_group],
       ['수증자',recipCell,e=>e.recipText],['수증자 수',e=>e.recips.length?fmt(e.recips.length):'',e=>e.recips.length,1],
-      ['수량(주)',e=>fmt(e.qty),e=>e.qty,1],['금액(억원)',e=>eok(e.amount),e=>e.amount||0,1],
-      ['지분 변동(%p)',e=>pp(e.pct),e=>e.pct,1],['증여자 지분율(%)',e=>pctAfter(e.giverPct),e=>e.giverPct??-1,1],
+      ['수량(주)',e=>fmt(e.qty),e=>e.qty,1],['금액(억원)',e=>big(eok(e.amount),e.bigAmt,daySum(e,eok(e.day.amt))),e=>e.amount||0,1],
+      ['지분 변동(%p)',e=>big(pp(e.pct),e.bigPct,daySum(e,pp(e.day.pct))),e=>e.pct,1],['증여자 지분율(%)',e=>pctAfter(e.giverPct),e=>e.giverPct??-1,1],
       ['비고',e=>`<div class="note clamp">${esc(e.note||'')}</div>`,e=>e.note||''],['',e=>dartLink(e.rcept_no),e=>0],
     ], E, ST.event);
   } else {
@@ -120,13 +142,16 @@ function draw(){
       a.qty+=e.qty||0; a.amount+=e.amount||0; a.pct+=e.pct||0;
       if(e.date<a.first) a.first=e.date; if(e.date>a.last) a.last=e.date; if(e.rcept_dt>a.rcept_dt) a.rcept_dt=e.rcept_dt;
     }
+    const C = [...m.values()].map(a=>mark(a, a.amount, a.pct)).filter(a=>!S.major || isMajor(a));
+    const codes = new Set(C.map(a=>a.stock_code));
+    cards(E.filter(e=>codes.has(e.stock_code)));
     renderTable(el, [
       ['종목',corpCell,a=>a.corp_name],['산업',secCell,secKey],['증여 건수',a=>fmt(a.n),a=>a.n,1],
       ['증여자',a=>`<div class="who">${esc([...a.givers].join(', '))}</div>`,a=>a.givers.size],
       ['수증자',a=>`<div class="who">${esc([...a.rs].join(', '))}</div>`,a=>a.rs.size],['수증자 수',a=>fmt(a.rs.size),a=>a.rs.size,1],
-      ['수량(주)',a=>fmt(a.qty),a=>a.qty,1],['금액(억원)',a=>eok(a.amount),a=>a.amount,1],['지분 변동(%p)',a=>pp(a.pct),a=>a.pct,1],
+      ['수량(주)',a=>fmt(a.qty),a=>a.qty,1],['금액(억원)',a=>big(eok(a.amount),a.bigAmt),a=>a.amount,1],['지분 변동(%p)',a=>big(pp(a.pct),a.bigPct),a=>a.pct,1],
       ['증여 기간',a=>`${a.first} ~ ${a.last}`,a=>a.last],['최근 공시',a=>a.rcept_dt,a=>a.rcept_dt],
-    ], [...m.values()], ST.corp, a=>{ S.q=a.stock_code; S.view='event'; go(); });
+    ], C, ST.corp, a=>{ S.q=a.stock_code; S.view='event'; go(); });
   }
 }
 function go(){ save(); bars(); draw(); }

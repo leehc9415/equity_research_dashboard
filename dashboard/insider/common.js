@@ -54,7 +54,7 @@ function renderTable(el, cols, rows, st, onRow){
     return st.desc===false ? c : -c; });
   const shown = rows.slice(0,1500);
   el.innerHTML = rows.length ? `<table><thead><tr>${cols.map((c,i)=>`<th class="${c[3]?'num':''}" data-i="${i}">${c[0]}${si===i?(st.desc===false?' ▴':' ▾'):''}</th>`).join('')}</tr></thead><tbody>`+
-    shown.map((r,k)=>`<tr data-k="${k}" class="${onRow?'click':''}">${cols.map(c=>`<td class="${c[3]?'num':''}">${c[1](r)}</td>`).join('')}</tr>`).join('')+'</tbody></table>'+
+    shown.map((r,k)=>`<tr data-k="${k}" class="${onRow?'click':''} ${r.rowCls||''}">${cols.map(c=>`<td class="${c[3]?'num':''}">${c[1](r)}</td>`).join('')}</tr>`).join('')+'</tbody></table>'+
     (rows.length>1500?`<div class="empty">${fmt(rows.length)}행 중 1,500행만 표시합니다. 기간·검색으로 좁혀주세요.</div>`:'')
     : `<div class="empty">조건에 맞는 공시가 없습니다.</div>`;
   el.querySelectorAll('th[data-i]').forEach(e=>e.onclick=()=>{ const i=+e.dataset.i; if(st.sort===i) st.desc = st.desc===false; else { st.sort=i; st.desc=true; } renderTable(el, cols, rows, st, onRow); });
