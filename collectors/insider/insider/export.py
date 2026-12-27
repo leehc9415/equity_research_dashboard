@@ -199,7 +199,7 @@ def company_rows(rows):
     return out
 
 
-def write_outputs(root: Path, start, end, filings, txs, plans, sectors, prices, log=print):
+def write_outputs(root: Path, start, end, filings, txs, plans, sectors, prices, log=print, history=()):
     viewer = root / "viewer"
     now = dt.datetime.now(KST).isoformat(timespec="seconds")
     price_last = max((p["d"][-1] for p in prices.values() if p.get("d")), default=None)
@@ -221,8 +221,25 @@ def write_outputs(root: Path, start, end, filings, txs, plans, sectors, prices, 
     bcorps = {r[0]: corps.get(r[0]) for r in bulk if r[0]}
     _js(viewer / "data" / "bulk.js", "B", dict(meta=meta, corps=bcorps, cols=BCOLS, rows=bulk))
 
-    # 기업별 파일
-    by_code = {}
+    names = write_companies(viewer, meta, corps, filings, txs, plans, bulk, prices)
+    for h in history:   # 과거까지 받은 종목은 그 기간 전체로 다시 쓴다
+        code = h["code"]
+        corp = corps.get(code) or [h["name"], (h["filings"] or [{}])[-1].get("market"), *(sectors.get(code) or (None, None))]
+        write_companies(viewer, {**meta, "range": [h["start"], end.isoformat()]}, {code: corp}, h["filings"], h["txs"],
+                        h["plans"], build_bulk(h["filings"], h["txs"]), prices, only=code, old=h["old"])
+        names[code] = corp[0]
+
+    # 기업 페이지 종목 검색용 목록 (코드, 종목명)
+    _js(viewer / "cdata" / "index.js", "CIDX", sorted([c, n] for c, n in names.items()))
+
+    size = lambda p: (viewer / p).stat().st_size / 1e6
+    log(f"화면 데이터: 매매 {len(trades)}줄·증여 {len(gifts)}건 ({size('data/main.js'):.1f}MB), "
+        f"대량보유 {len(bulk)}건 ({size('data/bulk.js'):.1f}MB), 기업 파일 {len(names)}개(과거까지 {len(history)}개)")
+
+
+def write_companies(viewer, meta, corps, filings, txs, plans, bulk, prices, only=None, old=None) -> dict:
+    """기업별 파일을 쓰고 {코드: 회사명} 을 돌려준다. only: 공시가 없어도 이 종목 파일은 만든다, old: 사이트 차트 이전 종가."""
+    by_code = {only: []} if only else {}
     for t in txs:
         if t.get("view") == "insider" and t.get("stock_code"):
             by_code.setdefault(t["stock_code"], []).append(t)
@@ -250,14 +267,9 @@ def write_outputs(root: Path, start, end, filings, txs, plans, sectors, prices, 
             meta=meta, code=code, corp=corps.get(code), prices=prices.get(code),
             rows=company_rows(rows), plans=plan_by.get(code, []),
             bcols=BCOLS, bulk=sorted(bulk_by.get(code, []), key=lambda r: r[2], reverse=True),
-            holdings=sorted(hold.get(code, []), key=lambda h: h["rno"], reverse=True)))
-
-    # 기업 페이지 종목 검색용 목록 (코드, 종목명)
-    _js(viewer / "cdata" / "index.js", "CIDX", sorted([code, (corps.get(code) or [code])[0]] for code in by_code))
-
-    size = lambda p: (viewer / p).stat().st_size / 1e6
-    log(f"화면 데이터: 매매 {len(trades)}줄·증여 {len(gifts)}건 ({size('data/main.js'):.1f}MB), "
-        f"대량보유 {len(bulk)}건 ({size('data/bulk.js'):.1f}MB), 기업 파일 {len(by_code)}개")
+            holdings=sorted(hold.get(code, []), key=lambda h: h["rno"], reverse=True),
+            **({"old": old} if old else {})))
+    return {code: (corps.get(code) or [code])[0] for code in by_code}
 
 
 def review_log(txs, end, days=7, log=print, limit=15):

@@ -53,7 +53,7 @@ def export(out: Path) -> None:
         n += 1
         s = f.read_text(encoding="utf-8")
         d = json.loads(s.split("=", 1)[1].rstrip().rstrip(";"))
-        idx.append([d["code"], (d.get("corp") or [d["code"]])[0]])
+        idx.append([d["code"], (d.get("corp") or [d["code"]])[0]] + ([d["meta"]["range"][0]] if "old" in d else []))
     (cdir / "index.js").write_text("window.CIDX=" + json.dumps(idx, ensure_ascii=False, separators=(",", ":")) + ";\n", encoding="utf-8")
     keep = {f"{code}.js" for code, _ in idx} | {"index.js"}
     for f in cdir.glob("*.js"):

@@ -35,6 +35,7 @@ tr.hl td{background:#fff7d6}
 <body>
 <header><h1>기업 페이지</h1><input type="search" id="cq" list="corplist" placeholder="종목명·종목코드로 찾기" autocomplete="off"><datalist id="corplist"></datalist><span class="meta" id="meta"></span><span id="nav"></span></header>
 <main>
+  <div class="bar" id="histlist"></div>
   <div class="head" id="head"></div>
   <div class="grid">
     <div class="box">
@@ -112,7 +113,7 @@ function chart(cd){
   let g = '';
   for(let v=Math.ceil(y0/step)*step; v<=y1; v+=step) g += `<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end" font-size="11" fill="var(--sub)">${fmt(Math.round(v))}</text>`;
   let lastM = '';
-  D.forEach((d,i)=>{ const m=d.slice(0,7); if(m!==lastM){ lastM=m; if(i>0 && (n<300 || +d.slice(5,7)%3===1)) g += `<text x="${x(i)}" y="${H-8}" text-anchor="middle" font-size="11" fill="var(--sub)">${d.slice(2,4)}.${d.slice(5,7)}</text>`; } });
+  D.forEach((d,i)=>{ const m=d.slice(0,7); if(m!==lastM){ lastM=m; if(i>0 && (n<300 || +d.slice(5,7)%(n>1000?12:3)===1)) g += `<text x="${x(i)}" y="${H-8}" text-anchor="middle" font-size="11" fill="var(--sub)">${d.slice(2,4)}.${d.slice(5,7)}</text>`; } });
   let bands = '';
   PLANS.forEach(p=>{ const a=idx(p.start), b=idx(p.end); if(b<0) return;
     const xa = a<0 ? L : x(a), xb = x(b<0?n-1:b) + (p.end>lastD ? (W-R-x(n-1)) : 0);
@@ -149,7 +150,7 @@ function chart(cd){
     if(tr){ document.querySelectorAll(`#hist tr[data-date="${tr.dataset.date}"]`).forEach(e=>e.classList.add('hl')); tr.scrollIntoView({block:'center',behavior:'smooth'}); } };
 }
 function periods(cd){
-  $('#per').innerHTML = segHTML('pd',[[182,'6개월'],[365,'1년'],[730,'2년']],PERIOD);
+  $('#per').innerHTML = segHTML('pd',[[182,'6개월'],[365,'1년'],[730,'2년'],[0,'전체']],PERIOD);
   bindSeg('pd', v=>{ PERIOD=+v; periods(cd); chart(cd); });
 }
 
@@ -234,13 +235,22 @@ function init(){
   $('#meta').textContent = metaText();
   ROWS = C.rows || []; PLANS = C.plans || []; HOLD = C.holdings || []; CORP = C.corp || [code];
   document.title = (CORP[0]||code) + ' · 기업 페이지';
-  const draw = cd => {
+  if(C.old) PERIOD = 0;
+  const draw = cd => { cd = joinOld(cd);
     head(cd); periods(cd); chart(cd); fin(); hold(); people(); bulkTable(); hist();
     window.addEventListener('resize', ()=>chart(cd));
   };
   if(C.prices && C.prices.d && C.prices.d.length) return draw(C.prices);
   // 종가를 기업 파일에 넣지 않은 경우(웹 대시보드): 증시데이터의 종목차트 파일을 같이 쓴다
   loadChart(code).then(cd => draw(cd && C.shares ? {...cd, mcap:C.shares*cd.c[cd.c.length-1]} : cd));
+}
+// 과거까지 받은 종목: 사이트 차트보다 앞선 종가를 이어 붙인다(그 뒤 액면분할이 있었으면 겹치는 날 비율로 맞춤)
+function joinOld(cd){
+  const o = C.old; if(!o || !o.d.length) return cd;
+  if(!cd || !cd.d.length) return {d:o.d, c:o.c};
+  const k = o.d.findIndex(d=>d>=cd.d[0]), n = k<0 ? o.d.length : k;
+  const f = k>=0 && o.d[k]===cd.d[0] ? cd.c[0]/o.c[k] : 1;
+  return {...cd, d:[...o.d.slice(0,n), ...cd.d], c:[...o.c.slice(0,n).map(v=>Math.round(v*f)), ...cd.c]};
 }
 const loadScript = src => new Promise(ok => { const s=document.createElement('script'); s.src=src; s.onload=()=>ok(true); s.onerror=()=>ok(false); document.head.appendChild(s); });
 async function loadChart(code){
@@ -258,6 +268,8 @@ async function loadChart(code){
 loadScript('cdata/index.js').then(()=>{
   const L = window.CIDX || [];
   $('#corplist').innerHTML = L.map(([c,n])=>`<option value="${esc(n)} (${c})"></option>`).join('');
+  const H = L.filter(x=>x[2]);
+  if(H.length) $('#histlist').innerHTML = '<span class="lbl">과거까지 받은 종목</span>' + H.map(([c,n,s])=>`<a class="chip ${c===code?'on':''}" href="company.html?code=${c}" title="${s} 이후 공시">${esc(n)}</a>`).join('');
   const go = () => { const q = $('#cq').value.trim(); if(!q) return;
     const m = q.match(/\((\w{6})\)$/) || q.match(/^(\w{6})$/);
     const hit = m ? L.find(([c])=>c===m[1]) : (L.find(([,n])=>n===q) || L.find(([,n])=>n.includes(q)));

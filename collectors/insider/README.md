@@ -30,7 +30,7 @@ copy .env.example .env      (Windows)  /  cp .env.example .env
 | `python collect.py` | 최근 3일 다시 수집 + feed 갱신 (매일 돌리는 기본 명령) |
 | `python collect.py --date 20261106` | 하루만 수집 |
 | `python collect.py --from 20260701 --to 20261106` | 기간 백필 (이미 받은 날은 건너뜀, `--force`면 다시) |
-| `python collect.py --stock 005930 --data-root D --no-feed` | 종목 하나를 2020년부터 받아 `D/data/corps/<코드>.json.gz`에 저장 |
+| `python collect.py --stock 005930 --data-root D --price-db market.duckdb --no-feed` | 종목 하나를 2020년부터 받아 `D/data/corps/<코드>.json.gz`에 저장. 이 파일을 여기 `data/corps/`에 넣어 커밋하면 사이트에 나옴 |
 | `python collect.py --feed-only` | 수집 없이 화면 데이터만 다시 만들기 |
 | `python site_export.py ../../dashboard/insider` | 웹 대시보드로 내보내기 |
 | `python -m unittest discover tests` | 실제 공시 샘플로 파서·규칙 테스트 |
@@ -72,6 +72,7 @@ copy .env.example .env      (Windows)  /  cp .env.example .env
 
 ```
 data/days/YYYY/YYYYMMDD.json.gz 하루치 전체(보고서 메타, 거래 행, 거래계획, 오류)
+data/corps/<종목코드>.json.gz  요청해서 2020년부터 받은 종목(커밋하면 기업 페이지가 그 기간 전체를 보여줌)
 data/raw/YYYY/<접수번호>.xml.gz  공시 원문 캐시(규칙을 바꿔 재분류할 때 사용)
 viewer/data/main.js             내부자 매매(하루·사람·유형 묶음)·증여·거래계획·종목 정보
 viewer/data/bulk.js             외부 5% 대량보유(보고서 단위)

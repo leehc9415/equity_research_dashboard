@@ -5,7 +5,7 @@
   python collect.py --date 20261106       # 하루
   python collect.py --from 20260901 --to 20261106   # 기간(최신 날짜부터, 이미 받은 날은 건너뜀)
   python collect.py --from 20200101 --to 20260806 --data-root D --max-calls 16000 --no-feed   # 과거 백필(날마다 이어서)
-  python collect.py --stock 005930 --data-root D --no-feed   # 종목 하나를 2020년부터 오늘까지(--from/--to 로 변경)
+  python collect.py --stock 005930 --data-root D --price-db market.duckdb --no-feed   # 종목 하나를 2020년부터 오늘까지(--from/--to 로 변경)
   python collect.py --feed-only           # 수집 없이 feed만 다시 만들기
 
 API 키는 환경변수 OPENDART_API_KEY 또는 이 폴더의 .env 파일에서 읽는다.
@@ -59,7 +59,8 @@ def main(argv=None):
     if not a.feed_only:
         dart = Dart(load_api_key(a.data_root))
         if a.stock:
-            collect_corp(dart, store, a.stock, a.start or "20200101", a.end or f"{today:%Y%m%d}", workers=a.workers)
+            collect_corp(dart, store, a.stock, a.start or "20200101", a.end or f"{today:%Y%m%d}", workers=a.workers,
+                         price_db=Path(a.price_db) if a.price_db else None)
             print(f"API 호출 {dart.calls}회")
             return
         if a.date:

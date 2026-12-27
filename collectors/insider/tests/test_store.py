@@ -1,4 +1,5 @@
 """다시 쓰기 방지와 백필 이어받기 규칙."""
+import datetime as dt
 import sys
 import tempfile
 import time
@@ -10,6 +11,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import collect  # noqa: E402
 from insider.dart import Dart, DartError  # noqa: E402
+from insider.feed import load_corps  # noqa: E402
 from insider.pipeline import Store, collect_corp  # noqa: E402
 from site_export import put  # noqa: E402
 
@@ -81,7 +83,20 @@ class StoreTest(unittest.TestCase):
         s.put_raw(ROW["rcept_no"], b"<a/>")
         collect_corp(d, s, "가", "20200101", "20261228", log=lambda *_: None)
         self.assertEqual((d.calls, seen[0]), (0, ("20200101", "20261228", "00000001")))
-        self.assertEqual(s._read(s.corp_path("000001"))["range"], ["20200101", "20261228"])
+        self.assertEqual(s._read(s.corp_path("000001"))["range"], ["2020-01-01", "2026-12-28"])
+
+    def test_corp_history_adds_later_days_once(self):
+        def rec(no, day, code="000001"):
+            return dict(rcept_no=no, rcept_dt=day, stock_code=code, form="EXEC", person="홍", date=day, view="insider",
+                        event="GIFT_OUT", direction="gift", qty_change=-10, corp_name="가")
+        s = Store(self.root)
+        a, b, c = rec("1", "2020-01-03"), rec("2", "2020-01-10"), rec("3", "2020-01-10", "000002")
+        s._write(s.corp_path("000001"), dict(stock_code="000001", corp_name="가", range=["2020-01-01", "2020-01-05"],
+                                             closes={"d": ["2020-01-03"], "c": [100]}, filings=[a], txs=[a], plans=[]))
+        s.write_day("20200103", dict(filings=[a], txs=[a], plans=[]))
+        s.write_day("20200110", dict(filings=[b, c], txs=[b, c], plans=[]))
+        h, = load_corps(self.root, dt.date(2020, 1, 31), {"000001": {"d": ["2020-01-10"], "c": [200]}})
+        self.assertEqual([(t["rcept_no"], t["amount"]) for t in h["txs"]], [("1", 1000), ("2", 2000)])
 
     def test_rate_limit_is_shared_by_threads(self):
         d = Dart("k", pause=0.02)

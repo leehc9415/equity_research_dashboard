@@ -9,6 +9,7 @@ from pathlib import Path
 from .classify import EXTERNAL_NAME, classify_tx, is_external_filer
 from .dart import Dart, DartError, LimitExceeded
 from .parsers import FORM_LABEL, form_of, parse
+from .prices import load_company_prices
 
 MARKET = {"Y": "코스피", "K": "코스닥", "N": "코넥스", "E": "기타"}
 # 나중에(4층 태그) 쓰려고 목록만 남겨 두는 공시
@@ -140,12 +141,16 @@ def collect_day(dart: Dart, store: Store, date: str, log=print, workers: int = 4
     return _collect(dart, store, rows_d, rows_i, head, store.day_path(date), date, log, workers)
 
 
-def collect_corp(dart: Dart, store: Store, stock: str, start: str, end: str, log=print, workers: int = 4) -> dict:
+def collect_corp(dart: Dart, store: Store, stock: str, start: str, end: str, log=print, workers: int = 4,
+                 price_db: Path = None) -> dict:
     """종목 하나의 기간 전체를 data/corps/<종목코드>.json.gz 에 저장한다. 받아 둔 원문은 다시 받지 않는다."""
     corp, code, name = dart.find_corp(stock)
     rows_d = dart.list_filings(start, "D", end, corp)
     rows_i = [r for r in dart.list_filings(start, "I", end, corp) if form_of(r["report_nm"]) == "MAJOR"]
-    head = dict(stock_code=code, corp_name=name, range=[start, end])
+    head = dict(stock_code=code, corp_name=name, range=[f"{x[:4]}-{x[4:6]}-{x[6:]}" for x in (start, end)])
+    if price_db:   # 사이트 차트는 최근 3년뿐이라 그 전 종가를 같이 남긴다
+        p = load_company_prices(price_db, [code], head["range"][0], log=log).get(code)
+        head["closes"] = {"d": p["d"], "c": p["c"]} if p else None
     return _collect(dart, store, rows_d, rows_i, head, store.corp_path(code), f"{name}({code})", log, workers)
 
 

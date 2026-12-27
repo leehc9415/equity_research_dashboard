@@ -318,6 +318,30 @@ def estimate_amounts(txs, book):
     return n
 
 
+def load_corps(root: Path, end: dt.date, prices: dict) -> list:
+    """요청해서 과거까지 받은 종목(data/corps) + 그 뒤 매일 받은 공시 → 기업 페이지용 묶음."""
+    out = []
+    for p in sorted((root / "data" / "corps").glob("*.json.gz")):
+        h = json.loads(gzip.decompress(p.read_bytes()))
+        code = h["stock_code"]
+        filings, txs, plans = list(h["filings"]), list(h["txs"]), list(h["plans"])
+        have = {f["rcept_no"] for f in filings}
+        for d in load_days(root, dt.date.fromisoformat(h["range"][1]) - dt.timedelta(days=5), end):
+            for dst, src in ((filings, d["filings"]), (txs, d["txs"]), (plans, d.get("plans", []))):
+                dst += [r for r in src if r.get("stock_code") == code and r["rcept_no"] not in have]
+        mark_superseded(filings, txs)
+        dedup(txs)
+        pair_gifts(txs)
+        mark_intra_group(txs)
+        from .prices import PriceBook
+        old, new = h.get("closes") or {"d": [], "c": []}, prices.get(code) or {"d": [], "c": []}
+        closes = {**dict(zip(old["d"], old["c"])), **dict(zip(new["d"], new["c"]))}
+        estimate_amounts(txs, PriceBook([(code, dt.date.fromisoformat(d), c, None) for d, c in closes.items()]))
+        mark_transfers(txs)
+        out.append(dict(code=code, name=h["corp_name"], start=h["range"][0], old=old, filings=filings, txs=txs, plans=plans))
+    return out
+
+
 def build_feed(root: Path, days: int = 120, end: dt.date = None, log=print,
                detail_days: int = 30, price_db: Path = None):
     end = end or dt.date.today()
@@ -369,10 +393,12 @@ def build_feed(root: Path, days: int = 120, end: dt.date = None, log=print,
         codes = {t.get("stock_code") for t in txs if t.get("view") == "insider"}
         codes |= {p.get("stock_code") for p in plans}
         codes |= {f.get("stock_code") for f in filings if str(f.get("form", "")).startswith("BULK")}  # 대량보유만 있는 종목
+        codes |= {p.name.split(".")[0] for p in (root / "data" / "corps").glob("*.json.gz")}
         prices = load_company_prices(price_db, codes, (start - dt.timedelta(days=730)).isoformat(), log=log)
 
     from .export import review_log, write_outputs
-    write_outputs(root, start, end, filings, txs, plans, sectors, prices, log=log)
+    write_outputs(root, start, end, filings, txs, plans, sectors, prices, log=log,
+                  history=load_corps(root, end, prices))
 
     sig = {t.get("stock_code") for t in txs if t.get("signal")}
     if sectors:
