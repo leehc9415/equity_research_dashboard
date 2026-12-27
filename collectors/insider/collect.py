@@ -3,7 +3,7 @@
 사용 예
   python collect.py                       # 최근 3일 다시 수집 + feed 갱신
   python collect.py --date 20261106       # 하루
-  python collect.py --from 20260901 --to 20261106   # 기간(이미 받은 날은 건너뜀)
+  python collect.py --from 20260901 --to 20261106   # 기간(최신 날짜부터, 이미 받은 날은 건너뜀)
   python collect.py --from 20200101 --to 20260806 --data-root D --max-calls 16000 --no-feed   # 과거 백필(날마다 이어서)
   python collect.py --feed-only           # 수집 없이 feed만 다시 만들기
 
@@ -61,7 +61,7 @@ def main(argv=None):
         elif a.start:
             s = dt.datetime.strptime(a.start, "%Y%m%d").date()
             e = dt.datetime.strptime(a.end, "%Y%m%d").date() if a.end else today
-            dates, force = list(daterange(s, e)), a.force
+            dates, force = list(daterange(s, e))[::-1], a.force   # 최신 날짜부터
         else:
             dates, force = [today - dt.timedelta(days=i) for i in range(a.recent - 1, -1, -1)], True
         for d in dates:

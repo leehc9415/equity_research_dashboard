@@ -81,8 +81,8 @@ class StoreTest(unittest.TestCase):
 
     def test_max_calls_stops_between_days(self):
         self.run_backfill(FakeDart(DartError("014", "없음")), "--max-calls", "1")
-        self.assertTrue(Store(self.root).day_path("20200102").exists())
-        self.assertFalse(Store(self.root).day_path("20200103").exists())
+        self.assertTrue(Store(self.root).day_path("20200103").exists())   # 최신 날짜부터
+        self.assertFalse(Store(self.root).day_path("20200102").exists())
 
 
 if __name__ == "__main__":
