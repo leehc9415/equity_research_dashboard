@@ -30,6 +30,7 @@ copy .env.example .env      (Windows)  /  cp .env.example .env
 | `python collect.py` | 최근 3일 다시 수집 + feed 갱신 (매일 돌리는 기본 명령) |
 | `python collect.py --date 20261106` | 하루만 수집 |
 | `python collect.py --from 20260701 --to 20261106` | 기간 백필 (이미 받은 날은 건너뜀, `--force`면 다시) |
+| `python collect.py --stock 005930 --data-root D --no-feed` | 종목 하나를 2020년부터 받아 `D/data/corps/<코드>.json.gz`에 저장 |
 | `python collect.py --feed-only` | 수집 없이 화면 데이터만 다시 만들기 |
 | `python site_export.py ../../dashboard/insider` | 웹 대시보드로 내보내기 |
 | `python -m unittest discover tests` | 실제 공시 샘플로 파서·규칙 테스트 |

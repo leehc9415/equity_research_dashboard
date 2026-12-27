@@ -7,6 +7,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
@@ -41,7 +42,7 @@ def load_api_key(root: Path) -> str:
 
 
 class Dart:
-    def __init__(self, key: str, pause: float = 0.12, retries: int = 3):
+    def __init__(self, key: str, pause: float = 0.15, retries: int = 3):
         self.key = key
         self.pause = pause
         self.retries = retries
@@ -50,8 +51,8 @@ class Dart:
         self._next = 0.0
 
     def _wait(self):
-        """모든 스레드를 합쳐 pause 초에 1회(0.12초 = 분당 500회). OpenDART 는 분당 1,000회를 넘으면 IP 를 막는다.
-        shortcut: 프로세스 하나 안에서만 센다, 수집기를 동시에 둘 이상 돌리게 되면 공유 제한이 필요하다."""
+        """모든 스레드를 합쳐 pause 초에 1회(0.15초 = 분당 400회). OpenDART 는 분당 1,000회를 넘으면 IP 를 막는다.
+        shortcut: 프로세스 하나 안에서만 센다(백필 중 종목 수집까지 둘은 800회로 안전), 셋 이상 돌리게 되면 공유 제한이 필요하다."""
         with self._lock:
             at = max(self._next, time.monotonic())
             self._next = at + self.pause
@@ -72,13 +73,26 @@ class Dart:
                 time.sleep(2 * (i + 1))
         raise last
 
-    def list_filings(self, date: str, pblntf_ty: str) -> list:
-        """하루치 공시 목록 전체(페이지 끝까지)."""
+    def find_corp(self, q: str) -> tuple:
+        """종목코드 또는 정확한 회사명 → (DART 고유번호, 종목코드, 회사명). 상장 종목만."""
+        z = zipfile.ZipFile(io.BytesIO(self._get("corpCode.xml", {})))
+        hits = []
+        for e in ET.fromstring(z.read(z.namelist()[0])).iter("list"):
+            corp, name, code = ((e.findtext(k) or "").strip() for k in ("corp_code", "corp_name", "stock_code"))
+            if code and q in (code, name):
+                hits.append((corp, code, name))
+        if len(hits) != 1:
+            raise SystemExit(f"'{q}' 에 맞는 상장 종목이 {len(hits)}개입니다: {hits}")
+        return hits[0]
+
+    def list_filings(self, start: str, pblntf_ty: str, end: str = None, corp_code: str = None) -> list:
+        """공시 목록 전체(페이지 끝까지). 하루치 또는 회사 하나의 기간(회사를 주면 3개월 제한이 없다)."""
         rows, page = [], 1
         while True:
             raw = self._get("list.json", {
-                "bgn_de": date, "end_de": date, "pblntf_ty": pblntf_ty,
+                "bgn_de": start, "end_de": end or start, "pblntf_ty": pblntf_ty,
                 "page_no": page, "page_count": 100,
+                **({"corp_code": corp_code} if corp_code else {}),
             })
             d = json.loads(raw.decode("utf-8"))
             st = d.get("status")

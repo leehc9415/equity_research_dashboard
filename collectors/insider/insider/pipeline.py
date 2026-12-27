@@ -49,18 +49,25 @@ class Store:
             tmp.write_bytes(gzip.compress(raw, mtime=0))
             tmp.replace(p.with_name(p.name + ".gz"))
 
+    def corp_path(self, code):
+        return self.root / "data" / "corps" / f"{code}.json.gz"
+
     def write_day(self, date, obj):
-        p = self.day_path(date)
+        return self._write(self.day_path(date), obj)
+
+    def _write(self, p, obj):
         p.parent.mkdir(parents=True, exist_ok=True)
         data = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        old = self.read_day(date)
+        old = self._read(p)
         if old and {**old, "collected_at": None} == {**json.loads(data), "collected_at": None}:
             return p  # 수집 시각만 다르면 그대로 둔다(커밋에 헛 변경이 안 생기게)
         p.write_bytes(gzip.compress(data, mtime=0))  # mtime=0: 내용이 같으면 파일도 같게
         return p
 
     def read_day(self, date):
-        p = self.day_path(date)
+        return self._read(self.day_path(date))
+
+    def _read(self, p):
         return json.loads(gzip.decompress(p.read_bytes())) if p.exists() else None
 
 
@@ -129,6 +136,21 @@ def collect_day(dart: Dart, store: Store, date: str, log=print, workers: int = 4
     """date: 'YYYYMMDD'. 하루치를 모아 저장하고 요약 dict를 돌려준다."""
     rows_d = dart.list_filings(date, "D")
     rows_i = [r for r in dart.list_filings(date, "I") if form_of(r["report_nm"]) == "MAJOR"]
+    head = dict(date=f"{date[:4]}-{date[4:6]}-{date[6:]}")
+    return _collect(dart, store, rows_d, rows_i, head, store.day_path(date), date, log, workers)
+
+
+def collect_corp(dart: Dart, store: Store, stock: str, start: str, end: str, log=print, workers: int = 4) -> dict:
+    """종목 하나의 기간 전체를 data/corps/<종목코드>.json.gz 에 저장한다. 받아 둔 원문은 다시 받지 않는다."""
+    corp, code, name = dart.find_corp(stock)
+    rows_d = dart.list_filings(start, "D", end, corp)
+    rows_i = [r for r in dart.list_filings(start, "I", end, corp) if form_of(r["report_nm"]) == "MAJOR"]
+    head = dict(stock_code=code, corp_name=name, range=[start, end])
+    return _collect(dart, store, rows_d, rows_i, head, store.corp_path(code), f"{name}({code})", log, workers)
+
+
+def _collect(dart, store, rows_d, rows_i, head, path, label, log, workers) -> dict:
+    """공시 목록 → 원문 → 파싱 → 분류 → path 에 저장."""
     targets, context = [], []
     for r in rows_d + rows_i:
         form = form_of(r["report_nm"])
@@ -178,13 +200,13 @@ def collect_day(dart: Dart, store: Store, date: str, log=print, workers: int = 4
     for t in txs:
         counts[t["view"]] = counts.get(t["view"], 0) + 1
     obj = dict(
-        date=f"{date[:4]}-{date[4:6]}-{date[6:]}",
+        **head,
         collected_at=dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).isoformat(timespec="seconds"),
         n_list_d=len(rows_d), n_targets=len(targets), counts=counts,
         filings=filings, txs=txs, plans=plans, context=context, errors=errors,
     )
-    store.write_day(date, obj)
-    log(f"{date}: 대상 {len(targets)}건, 거래행 {len(txs)} "
+    store._write(path, obj)
+    log(f"{label}: 대상 {len(targets)}건, 거래행 {len(txs)} "
         f"(내부자 {counts.get('insider', 0)} / 외부 {counts.get('external', 0)} / "
         f"노이즈 {counts.get('noise', 0)}), 계획 {len(plans)}, 오류 {len(errors)}")
     return obj

@@ -5,6 +5,7 @@
   python collect.py --date 20261106       # 하루
   python collect.py --from 20260901 --to 20261106   # 기간(최신 날짜부터, 이미 받은 날은 건너뜀)
   python collect.py --from 20200101 --to 20260806 --data-root D --max-calls 16000 --no-feed   # 과거 백필(날마다 이어서)
+  python collect.py --stock 005930 --data-root D --no-feed   # 종목 하나를 2020년부터 오늘까지(--from/--to 로 변경)
   python collect.py --feed-only           # 수집 없이 feed만 다시 만들기
 
 API 키는 환경변수 OPENDART_API_KEY 또는 이 폴더의 .env 파일에서 읽는다.
@@ -17,7 +18,7 @@ from pathlib import Path
 
 from insider.dart import Dart, LimitExceeded, load_api_key
 from insider.feed import build_feed
-from insider.pipeline import Store, collect_day
+from insider.pipeline import Store, collect_corp, collect_day
 
 ROOT = Path(__file__).resolve().parent
 KST = dt.timezone(dt.timedelta(hours=9))
@@ -34,6 +35,7 @@ def daterange(a: dt.date, b: dt.date):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="OpenDART 내부자 거래공시 수집")
     ap.add_argument("--date")
+    ap.add_argument("--stock", help="종목코드 또는 회사명: 이 종목만 기간 전체를 받음")
     ap.add_argument("--from", dest="start")
     ap.add_argument("--to", dest="end")
     ap.add_argument("--recent", type=int, default=3, help="인자 없이 실행할 때 다시 받을 최근 일수")
@@ -56,6 +58,10 @@ def main(argv=None):
 
     if not a.feed_only:
         dart = Dart(load_api_key(a.data_root))
+        if a.stock:
+            collect_corp(dart, store, a.stock, a.start or "20200101", a.end or f"{today:%Y%m%d}", workers=a.workers)
+            print(f"API 호출 {dart.calls}회")
+            return
         if a.date:
             dates, force = [dt.datetime.strptime(a.date, "%Y%m%d").date()], True
         elif a.start:

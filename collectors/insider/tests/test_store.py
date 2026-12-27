@@ -10,7 +10,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import collect  # noqa: E402
 from insider.dart import Dart, DartError  # noqa: E402
-from insider.pipeline import Store  # noqa: E402
+from insider.pipeline import Store, collect_corp  # noqa: E402
 from site_export import put  # noqa: E402
 
 ROW = dict(rcept_no="20200102000001", rcept_dt="20200102", corp_cls="Y", corp_name="가", corp_code="1",
@@ -71,6 +71,17 @@ class StoreTest(unittest.TestCase):
                 d = FakeDart(err)
                 self.run_backfill(d)
                 self.assertEqual(d.calls, again)
+
+    def test_collect_corp_uses_cached_raw_and_period(self):
+        d = FakeDart(DartError("014", "없음"))
+        d.find_corp = lambda q: ("00000001", "000001", "가")
+        seen = []
+        d.list_filings = lambda s, ty, e, corp: seen.append((s, e, corp)) or ([ROW] if ty == "D" else [])
+        s = Store(self.root)
+        s.put_raw(ROW["rcept_no"], b"<a/>")
+        collect_corp(d, s, "가", "20200101", "20261228", log=lambda *_: None)
+        self.assertEqual((d.calls, seen[0]), (0, ("20200101", "20261228", "00000001")))
+        self.assertEqual(s._read(s.corp_path("000001"))["range"], ["20200101", "20261228"])
 
     def test_rate_limit_is_shared_by_threads(self):
         d = Dart("k", pause=0.02)
