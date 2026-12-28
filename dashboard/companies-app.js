@@ -1,13 +1,13 @@
 // 기업데이터 하위 화면: 내부자 거래(insider_tracker 화면을 iframe으로) · 기업 리서치(준비 중)
 // 화면 파일을 바꿀 때마다 올려서 브라우저 캐시를 피한다
-const INSIDER_VERSION = '20261228-own2';
+const INSIDER_VERSION = '20261228-gift2';
 export const COMPANY_SUBS = ['insider', 'research'];
 const TITLES = {insider: '내부자 거래', research: '기업 리서치'};
 
-// 내부자 화면의 하위 경로: '' 매매 · gifts · bulk · company · 종목코드 (#companies/insider/000850)
-const PAGES = ['gifts', 'bulk', 'company'];
-export const validInsiderPage = p => PAGES.includes(p) || (/^\w{6}$/.test(p || '') && p !== 'trades') ? p : '';
-const insiderSrc = p => `insider/${PAGES.includes(p) ? p : p ? 'company' : 'trades'}.html?v=${INSIDER_VERSION}${p && !PAGES.includes(p) ? `&code=${p}` : ''}`;
+// 내부자 화면의 하위 경로: '' 증여(첫 화면) · trades · bulk · company · 종목코드 (#companies/insider/000850)
+const PAGES = ['trades', 'bulk', 'company'];
+export const validInsiderPage = p => PAGES.includes(p) || /^\w{6}$/.test(p || '') ? p : '';
+const insiderSrc = p => `insider/${PAGES.includes(p) ? p : p ? 'company' : 'gifts'}.html?v=${INSIDER_VERSION}${p && !PAGES.includes(p) ? `&code=${p}` : ''}`;
 
 export function mountCompanies(root, sub = 'insider', page = '') {
   if (!TITLES[sub]) sub = 'insider';
