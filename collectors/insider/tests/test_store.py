@@ -72,7 +72,7 @@ class StoreTest(unittest.TestCase):
         for d in (view / "data", view / "cdata", out / "cdata"):
             d.mkdir(parents=True)
         for f in [*site_export.PAGES, "data/main.js", "data/bulk.js"]:
-            (view / f).write_text("x", encoding="utf-8")
+            (view / f).write_text('<script src="common.js"></script>', encoding="utf-8")
         meta = '"meta":{"range":["2020-01-01","2026-12-28"]}'
         (view / "cdata/000001.js").write_text('window.C={"code":"000001","corp":["가"],"old":{},%s};' % meta, encoding="utf-8")
         (view / "cdata/000002.js").write_text('window.C={"code":"000002","corp":["나"],%s};' % meta, encoding="utf-8")
@@ -80,6 +80,7 @@ class StoreTest(unittest.TestCase):
         with mock.patch.object(site_export, "VIEWER", view):
             site_export.export(out)
         self.assertEqual(sorted(p.name for p in (out / "cdata").iterdir()), ["000001.js", "000002.js", "index.js"])
+        self.assertRegex((out / "trades.html").read_text(encoding="utf-8"), r'src="common\.js\?v=[0-9a-f]{8}"')
         self.assertIn('["000001","가","2020-01-01"],["000002","나"]', (out / "cdata/index.js").read_text(encoding="utf-8"))
 
     def test_backfill_retries_connection_errors_only(self):

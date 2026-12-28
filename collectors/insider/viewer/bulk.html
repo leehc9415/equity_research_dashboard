@@ -25,10 +25,10 @@
 const KEY='insider-bulk';
 const FLAGS = [['신규','신규 5% 진입','t-new'],['이탈','5% 이탈','t-exit'],['목적변경','보유목적 변경','t-chg'],['경영권','경영권 영향','t-ctl']];
 const TYPES = ['금융기관','국내법인','외국','개인','기타'];
-const S = loadState(KEY, {days:30, flags:[], dir:'all', types:TYPES.slice(), simple:true, market:'', minPct:0, view:'filing', q:''});
+const S = loadState(KEY, {days:30, flags:[], dir:'all', types:TYPES.slice(), simple:true, sec:'', minPct:0, view:'filing', q:''});
 S.flags = new Set(S.flags); S.types = new Set(S.types);
 const ST = {filing:{}, filer:{defSort:2}, corp:{defSort:3}};
-const save = () => saveState(KEY, S, ['days','flags','dir','types','simple','market','minPct','view']);
+const save = () => saveState(KEY, S, ['days','flags','dir','types','simple','sec','minPct','view']);
 $('#nav').outerHTML = nav('bulk.html');
 $('#meta').textContent = metaText();
 
@@ -39,10 +39,11 @@ const ALL = B.rows.map(a => withCorp({stock_code:a[I.code], rcept_dt:a[I.rdt], r
   chg: a[I.after]!=null ? +(a[I.after]-(a[I.before]??((a[I.flags]||[]).includes('신규')?0:a[I.after]))).toFixed(2) : null,
   buy:a[I.buy], sell:a[I.sell], n:a[I.n], first:a[I.first], last:a[I.last], method:a[I.method], reason:a[I.reason], flags:a[I.flags]||[]}, B.corps));
 
+if(!ALL.some(r=>secOk(r,S.sec))) S.sec = '';   // 저장해 둔 산업이 데이터에서 사라진 경우
 function base(){
   const from = S.days ? daysAgo(S.days) : '';
   return ALL.filter(r => (!from || r.rcept_dt>=from) && (S.simple || r.form!=='약식') && S.types.has(r.tgroup)
-    && (!S.market || r.market===S.market)
+    && secOk(r,S.sec)
     && (!S.flags.size || r.flags.some(f=>S.flags.has(f)))
     && (S.dir==='all' || (S.dir==='up' ? (r.chg||0)>0 : (r.chg||0)<0))
     && Math.abs(r.chg||0) >= S.minPct
@@ -65,17 +66,17 @@ function bars(){
   $('#bar').innerHTML = segHTML('days',[[7,'7일'],[30,'30일'],[90,'90일'],[0,'전체']],S.days)
     + segHTML('dir',[['all','전체'],['up','증가'],['down','감소']],S.dir)
     + segHTML('view',[['filing','공시별'],['filer','보고자별'],['corp','종목별']],S.view)
+    + sectorSelect(ALL, S.sec)
     + `<input type="search" id="q" placeholder="종목·보고자" value="${esc(S.q)}">`;
   $('#bar2').innerHTML = `<span class="lbl">이벤트</span>` + FLAGS.map(([k,l])=>`<span class="chip ${S.flags.has(k)?'on':''}" data-f="${k}">${l}</span>`).join('')
     + `<span class="lbl">보고자</span>` + TYPES.map(t=>`<span class="chip ${S.types.has(t)?'on':''}" data-t="${t}">${t}</span>`).join('')
-    + marketSelect(S.market)
     + `<span class="lbl">최소 변동</span><input type="number" id="minPct" min="0" step="0.1" value="${S.minPct||''}" placeholder="%p">`
     + `<label class="toggle"><input type="checkbox" id="simple" ${S.simple?'checked':''}>약식(단순·일반투자) 포함</label>`;
   bindSeg('days', v=>{S.days=+v; go();}); bindSeg('dir', v=>{S.dir=v; go();}); bindSeg('view', v=>{S.view=v; go();});
   $('#q').oninput = e=>{S.q=e.target.value; draw();};
   $$('[data-f]').forEach(e=>e.onclick=()=>{ const f=e.dataset.f; S.flags.has(f)?S.flags.delete(f):S.flags.add(f); go(); });
   $$('[data-t]').forEach(e=>e.onclick=()=>{ const t=e.dataset.t; S.types.has(t)?S.types.delete(t):S.types.add(t); go(); });
-  $('#mk').onchange = e=>{S.market=e.target.value; go();};
+  $('#sec').onchange = e=>{S.sec=e.target.value; go();};
   $('#minPct').oninput = e=>{S.minPct=+e.target.value||0; save(); draw();};
   $('#simple').onchange = e=>{S.simple=e.target.checked; go();};
 }

@@ -6,6 +6,7 @@ viewer/ 화면과 데이터를 복사하되, 기업 파일(cdata)에서 종가 �
 웹에서는 증시데이터가 이미 올려 두는 종목차트 파일(markets/charts/<코드>.js)로 차트를 그리므로
 같은 종가를 두 번 올릴 필요가 없다(기업 파일 17MB → 6MB 안팎).
 """
+import hashlib
 import json
 import re
 import shutil
@@ -37,12 +38,24 @@ def strip_prices(src: Path, dst: Path) -> None:
     put(dst, head + "=" + json.dumps(d, ensure_ascii=False, separators=(",", ":")) + ";\n")
 
 
+def copy_pages(out: Path) -> None:
+    """공용 파일 주소에 내용 해시를 붙인다: 바뀐 메뉴·모양이 브라우저 캐시 때문에 늦게 보이지 않게."""
+    for f in PAGES:
+        if not f.endswith(".html"):
+            shutil.copy2(VIEWER / f, out / f)
+            continue
+        b = (VIEWER / f).read_bytes()
+        for c in ("common.js", "common.css"):
+            v = hashlib.md5((VIEWER / c).read_bytes().replace(b"\r\n", b"\n")).hexdigest()[:8]
+            b = b.replace(f'"{c}"'.encode(), f'"{c}?v={v}"'.encode())
+        (out / f).write_bytes(b)
+
+
 def export(out: Path) -> None:
     (out / "data").mkdir(parents=True, exist_ok=True)
     cdir = out / "cdata"
     cdir.mkdir(exist_ok=True)
-    for f in PAGES:
-        shutil.copy2(VIEWER / f, out / f)
+    copy_pages(out)
     for f in ("main.js", "bulk.js"):
         put(out / "data" / f, (VIEWER / "data" / f).read_text(encoding="utf-8"))
     n, idx = 0, []

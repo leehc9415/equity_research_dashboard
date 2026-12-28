@@ -51,7 +51,14 @@ function saveState(key, S, keys){ try{ localStorage.setItem(key, JSON.stringify(
 
 function segHTML(id, opts, cur){ return `<span class="seg" id="${id}">${opts.map(([v,l])=>`<span class="${String(cur)===String(v)?'on':''}" data-v="${v}">${l}</span>`).join('')}</span>`; }
 function bindSeg(id, fn){ $$(`#${id} span`).forEach(e=>e.onclick=()=>fn(e.dataset.v)); }
-function marketSelect(cur){ return `<select id="mk"><option value="">전체 시장</option>${['코스피','코스닥'].map(m=>`<option ${cur===m?'selected':''}>${m}</option>`).join('')}</select>`; }
+// 산업 선택: 값은 '대분류' 또는 '대분류|중분류', 목록은 화면 데이터에 있는 산업만
+const secOk = (r, v) => { if(!v) return true; const [l,m] = v.split('|'); return (r.sector_l||'미분류')===l && (!m || r.sector_m===m); };
+function sectorSelect(rows, cur){
+  const g = {}; rows.forEach(r=>{ const s = g[r.sector_l||'미분류'] ||= new Set(); if(r.sector_m) s.add(r.sector_m); });
+  const opt = (v,l) => `<option value="${esc(v)}" ${cur===v?'selected':''}>${esc(l)}</option>`, ko = (a,b)=>(a==='미분류')-(b==='미분류')||a.localeCompare(b,'ko');
+  return `<select id="sec" aria-label="산업"><option value="">전체 산업</option>${Object.keys(g).sort(ko).map(l=>{ const ms=[...g[l]].filter(m=>m!==l).sort(ko);
+    return ms.length ? `<optgroup label="${esc(l)}">${opt(l, l+' 전체')}${ms.map(m=>opt(l+'|'+m, m)).join('')}</optgroup>` : opt(l,l); }).join('')}</select>`;
+}
 function cardsHTML(c){ return c.map(([k,v,s])=>`<div class="card"><div class="k">${k}</div><div class="v">${typeof v==='number'?fmt(v):v}</div><div class="s">${s}</div></div>`).join(''); }
 
 // 정렬 가능한 표. cols: [제목, 셀함수, 정렬키함수, 숫자열?]

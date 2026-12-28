@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>증여</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
-<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="common.css?v=b99bc64c">
 </head>
 <body>
 <header><h1>증여</h1><span class="meta" id="meta"></span><span id="nav"></span></header>
@@ -16,13 +16,13 @@
   <div class="wrap" id="table"></div>
 </main>
 <script src="data/main.js"></script>
-<script src="common.js"></script>
+<script src="common.js?v=68c20954"></script>
 <script>
 const KEY='insider-gifts';
-const S = loadState(KEY, {kind:'all', days:90, groups:GROUPS.slice(), market:'', minEok:0, noLate:false, major:false, view:'event', q:''});
+const S = loadState(KEY, {kind:'all', days:90, groups:GROUPS.slice(), sec:'', minEok:0, noLate:false, major:false, view:'event', q:''});
 S.groups = new Set(S.groups);
 const ST = {event:{}, corp:{}};
-const save = () => saveState(KEY, S, ['kind','days','groups','market','minEok','noLate','major','view']);
+const save = () => saveState(KEY, S, ['kind','days','groups','sec','minEok','noLate','major','view']);
 $('#nav').outerHTML = nav('gifts.html');
 $('#meta').textContent = metaText();
 
@@ -79,10 +79,11 @@ EVENTS.forEach((e,i)=>{
 EVENTS.forEach(e=>mark(e, e.day.amt, e.day.pct));
 const daySum = (e, txt) => e.day.rows.length>1 ? txt : '';
 
+if(!EVENTS.some(r=>secOk(r,S.sec))) S.sec = '';   // 저장해 둔 산업이 데이터에서 사라진 경우
 function base(){
   const from = S.days ? daysAgo(S.days) : '';
   return EVENTS.filter(e => (!from || e.rcept_dt>=from) && S.groups.has(e.holder_group||'기타')
-    && (!S.market || e.market===S.market) && (!S.noLate || e.lag<=30)
+    && secOk(e,S.sec) && (!S.noLate || e.lag<=30)
     && (S.kind==='all' || e.kind===S.kind) && (e.amount||0) >= S.minEok*1e8
     && (!S.q || [e.corp_name,e.stock_code,e.giver,...e.recips.map(x=>x.person)].join(' ').toLowerCase().includes(S.q.toLowerCase())));
 }
@@ -100,16 +101,16 @@ function bars(){
   $('#bar').innerHTML = segHTML('days',[[30,'30일'],[90,'90일'],[0,'전체']],S.days)
     + segHTML('kind',[['all','전체'],['증여','증여'],['그룹 내 이전','그룹 내 이전']],S.kind)
     + segHTML('view',[['event','건별'],['corp','회사별']],S.view)
+    + sectorSelect(EVENTS, S.sec)
     + `<input type="search" id="q" placeholder="종목·증여자·수증자" value="${esc(S.q)}">`;
   $('#bar2').innerHTML = `<span class="lbl">증여자</span>` + GROUPS.map(g=>`<span class="chip ${S.groups.has(g)?'on':''}" data-g="${g}">${g}</span>`).join('')
-    + marketSelect(S.market)
     + `<span class="lbl">최소 금액</span><input type="number" id="minEok" min="0" step="0.5" value="${S.minEok||''}" placeholder="억원">`
     + `<label class="toggle"><input type="checkbox" id="noLate" ${S.noLate?'checked':''}>늦은 보고(30일+) 제외</label>`
     + `<label class="toggle" title="금액 10억원 이상 또는 지분 1%p 이상 (같은 날 같은 증여자는 합산)"><input type="checkbox" id="major" ${S.major?'checked':''}>주요 증여만</label>`;
   bindSeg('days', v=>{S.days=+v; go();}); bindSeg('view', v=>{S.view=v; go();}); bindSeg('kind', v=>{S.kind=v; go();});
   $('#q').oninput = e=>{S.q=e.target.value; draw();};
   $$('[data-g]').forEach(e=>e.onclick=()=>{ const g=e.dataset.g; S.groups.has(g)?S.groups.delete(g):S.groups.add(g); go(); });
-  $('#mk').onchange = e=>{S.market=e.target.value; go();};
+  $('#sec').onchange = e=>{S.sec=e.target.value; go();};
   $('#minEok').oninput = e=>{S.minEok=+e.target.value||0; save(); draw();};
   $('#noLate').onchange = e=>{S.noLate=e.target.checked; go();};
   $('#major').onchange = e=>{S.major=e.target.checked; go();};
