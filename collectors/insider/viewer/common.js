@@ -1,4 +1,12 @@
 // 내부자 매매·증여·대량보유·기업 페이지 공용 함수
+// 사이트에서는 #companies/insider 안에서만 보여준다: 직접 열면 그 경로로 넘기고, 안에서는 지금 화면을 알려 주소에 남긴다
+(() => {
+  const m = location.pathname.match(/\/insider\/(\w+)\.html$/); if(!m) return;
+  const code = new URLSearchParams(location.search).get('code') || '';
+  const page = m[1]==='trades' ? '' : m[1]==='company' && /^\w{6}$/.test(code) ? code : m[1];
+  if(window.top===window) location.replace('../#companies/insider' + (page ? '/'+page : ''));
+  else window.parent.postMessage({type:'insider-page', page}, location.origin);
+})();
 const $ = s => document.querySelector(s);
 const $$ = s => document.querySelectorAll(s);
 const fmt = n => n==null||n==='' ? '' : Number(n).toLocaleString('ko-KR');
