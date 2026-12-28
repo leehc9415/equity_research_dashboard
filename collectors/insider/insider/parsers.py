@@ -153,10 +153,14 @@ def parse_bulk(text: str, simple: bool) -> dict:
         return people.get(_norm_id(pid)) or people.get(name) or {}
 
     # 개인별 보유비율(이번 보고서)
-    pct = {}
+    pct, holders = {}, []
     for r in g.get("CST_CNT1", []):
         if _dash(r.get("SPC_NM")):
             pct[_norm_id(r.get("SPC_ID2")) or r["SPC_NM"]] = num(r.get("STK_RT"))
+            w = who(r["SPC_NM"], r.get("SPC_ID2"))
+            holders.append([r["SPC_NM"], _norm_id(r.get("SPC_ID2")), w.get("to_reporter") or w.get("relation"),
+                            num(r.get("STK_RT")) or 0])
+    contract = first(g, "CTR_TMT_RT")   # 담보·신탁·대차 등 주요계약이 걸린 주식 비율
 
     txs = []
     for rows in g.values():
@@ -212,6 +216,7 @@ def parse_bulk(text: str, simple: bool) -> dict:
                 funding=funding,
                 group_pct_before=num(first(g, "BFR_STK_RT")),
                 group_pct_after=num(first(g, "THS_STK_RT")),
+                contract_pct=None if contract is None else num(contract) or 0, holders=holders,
                 change_method=_dash(first(g, "CHN_HOW")),
                 reason_text=reason_text or None)
 
@@ -282,6 +287,9 @@ def parse_major(text: str) -> dict:
                 c = cells(tr)
                 if c and c[0].startswith("이번보고서"):
                     seen_now = True
+                    if "보통주식" in c[:4]:   # 우선주를 뺀 보통주 기준(개인별 표·대량보유 보고서와 같은 기준)
+                        group_pct = num(c[-1])
+                        break
                 elif seen_now and c and c[0] == "합계" and len(c) >= 3:
                     group_pct = num(c[2])
                     break
@@ -315,6 +323,8 @@ def parse_major(text: str) -> dict:
                 qty_change=num(c[4]), qty_after=num(c[5]),
                 note=_dash(c[6]) if len(c) > 6 else None,
             ))
+    if not group_pct:   # 합계를 비우거나 0으로 낸 보고서
+        group_pct = round(sum(v["pct"] or 0 for v in holdings.values()), 2) if holdings else group_pct
     for t in txs:
         t["pct_after"] = holdings.get(t["person"], {}).get("pct")
     me = next((dict(name=k, id=v["id"], relation="최대주주(본인)")
@@ -324,7 +334,8 @@ def parse_major(text: str) -> dict:
         if t["relation"] == "본인":
             t["relation"] = "최대주주(본인)"
     return dict(reporter=me, shares=shares, purpose=None, txs=txs, funding=[],
-                group_pct_after=group_pct)
+                group_pct_after=group_pct,
+                holders=[[k, _norm_id(v["id"]), v["relation"], v["pct"] or 0] for k, v in holdings.items()])
 
 
 def parse(form: str, raw: bytes) -> dict:

@@ -55,7 +55,7 @@ def export(out: Path) -> None:
         d = json.loads(s.split("=", 1)[1].rstrip().rstrip(";"))
         idx.append([d["code"], (d.get("corp") or [d["code"]])[0]] + ([d["meta"]["range"][0]] if "old" in d else []))
     (cdir / "index.js").write_text("window.CIDX=" + json.dumps(idx, ensure_ascii=False, separators=(",", ":")) + ";\n", encoding="utf-8")
-    keep = {f"{code}.js" for code, _ in idx} | {"index.js"}
+    keep = {f"{r[0]}.js" for r in idx} | {"index.js"}
     for f in cdir.glob("*.js"):
         if f.name not in keep:
             f.unlink()   # 조회 기간에서 빠진 기업

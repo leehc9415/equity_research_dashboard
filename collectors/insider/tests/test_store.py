@@ -13,6 +13,7 @@ import collect  # noqa: E402
 from insider.dart import Dart, DartError  # noqa: E402
 from insider.feed import load_corps  # noqa: E402
 from insider.pipeline import Store, collect_corp  # noqa: E402
+import site_export  # noqa: E402
 from site_export import put  # noqa: E402
 
 ROW = dict(rcept_no="20200102000001", rcept_dt="20200102", corp_cls="Y", corp_name="가", corp_code="1",
@@ -65,6 +66,21 @@ class StoreTest(unittest.TestCase):
         with mock.patch.object(collect, "Dart", lambda key: dart), mock.patch.object(collect, "load_api_key"), \
                 mock.patch.object(collect, "MIN_FREE", 0):
             collect.main(["--from", "20200102", "--to", "20200103", "--data-root", str(self.root), "--no-feed", *extra])
+
+    def test_export_lists_history_stock_and_drops_old_files(self):
+        view, out = self.root / "viewer", self.root / "out"
+        for d in (view / "data", view / "cdata", out / "cdata"):
+            d.mkdir(parents=True)
+        for f in [*site_export.PAGES, "data/main.js", "data/bulk.js"]:
+            (view / f).write_text("x", encoding="utf-8")
+        meta = '"meta":{"range":["2020-01-01","2026-12-28"]}'
+        (view / "cdata/000001.js").write_text('window.C={"code":"000001","corp":["가"],"old":{},%s};' % meta, encoding="utf-8")
+        (view / "cdata/000002.js").write_text('window.C={"code":"000002","corp":["나"],%s};' % meta, encoding="utf-8")
+        (out / "cdata/000003.js").write_text("old", encoding="utf-8")
+        with mock.patch.object(site_export, "VIEWER", view):
+            site_export.export(out)
+        self.assertEqual(sorted(p.name for p in (out / "cdata").iterdir()), ["000001.js", "000002.js", "index.js"])
+        self.assertIn('["000001","가","2020-01-01"],["000002","나"]', (out / "cdata/index.js").read_text(encoding="utf-8"))
 
     def test_backfill_retries_connection_errors_only(self):
         for err, again in ((OSError("끊김"), 2), (DartError("014", "없음"), 0)):

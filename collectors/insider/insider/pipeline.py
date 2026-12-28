@@ -89,6 +89,8 @@ def build_filing(row: dict, form: str, parsed: dict) -> tuple:
         shares=parsed.get("shares"),
         group_pct_before=parsed.get("group_pct_before"),
         group_pct_after=parsed.get("group_pct_after"),
+        contract_pct=parsed.get("contract_pct"),
+        holders=[] if external else parsed.get("holders") or [],   # [이름, 생년월일·사업자번호, 관계, 지분율]
         change_method=parsed.get("change_method"),
         reason_text=parsed.get("reason_text"),
         funding=parsed.get("funding") or [],
