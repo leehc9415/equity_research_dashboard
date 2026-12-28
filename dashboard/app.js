@@ -1,5 +1,5 @@
 import { mountMarkets } from './markets-app.js?v=20261110-insider1';
-import { mountCompanies, COMPANY_SUBS, validInsiderPage } from './companies-app.js?v=20261228-own1';
+import { mountCompanies, COMPANY_SUBS, validInsiderPage } from './companies-app.js?v=20261228-own2';
 import { mountMacro, MACRO_SUBS } from './macro-app.js?v=20261120-macro1';
 import { mountCalendar } from './calendar-app.js?v=20261126-season';
 const app = document.querySelector('#app');

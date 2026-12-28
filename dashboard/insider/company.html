@@ -28,12 +28,8 @@
 .box table{min-width:0}
 tr.hl td{background:#fff7d6}
 .small td,.small th{padding:5px 8px;font-size:12px}
-#hold .note{min-width:0;max-width:none}
-@media(max-width:700px){.small td,.small th,#hold .small td{padding:5px 4px}}
-#hold h3{font-size:12px;color:var(--sub);margin:14px 0 4px;font-weight:600}
+@media(max-width:700px){.small td,.small th{padding:5px 4px}}
 #hold tr.sum td{font-weight:700;border-top:2px solid var(--line)}
-#hold .more{margin-top:6px;font:inherit;font-size:12px;border:1px solid var(--line);background:none;border-radius:6px;padding:3px 10px;cursor:pointer;color:var(--sub)}
-#hold .line{display:inline-block;width:14px;height:0;border-top:2px solid;vertical-align:middle;margin-right:4px}
 </style>
 </head>
 <body>
@@ -154,47 +150,16 @@ function periods(cd){
   bindSeg('pd', v=>{ PERIOD=+v; periods(cd); chart(cd); });
 }
 
-// ── 최대주주 등 지분율: 현재 구성 · 추이 · 변동 이력 ──
+// ── 최대주주 등 지분율: 가장 최근 보고서의 구성 ──
 function hold(){
   if(!OWN){ $('#hold').innerHTML = '<div class="empty" style="padding:12px">수집 기간 안에 해당 보고서가 없습니다.</div>'; return; }
   const c = OWN.cur, p2 = v => v.toFixed(2), TOP = 5;
   $('#ownDate').textContent = `${c.rdt} 보고서 기준`;
   const rest = c.holders.length > TOP+1 ? c.holders.slice(TOP) : [], top = rest.length ? c.holders.slice(0,TOP) : c.holders;
-  const row = (n,rel,p) => `<tr><td>${esc(n)}${rel?` <span class="rel">${esc(rel)}</span>`:''}</td><td class="num">${p2(p)}</td></tr>`;
-  let h = `<table class="small"><thead><tr><th>보유자</th><th class="num">지분율(%)</th></tr></thead><tbody>`
-    + top.map(([n,r,p])=>row(n, r==='본인'?'대표 보고자':r, p)).join('')
+  $('#hold').innerHTML = `<table class="small"><thead><tr><th>보유자</th><th class="num">지분율(%)</th></tr></thead><tbody>`
+    + top.map(([n,r,p])=>`<tr><td>${esc(n)}${r?` <span class="rel">${esc(r==='본인'?'대표 보고자':r)}</span>`:''}</td><td class="num">${p2(p)}</td></tr>`).join('')
     + (rest.length?`<tr title="${esc(rest.map(x=>`${x[0]} ${p2(x[2])}%`).join(', '))}"><td>그 외 ${rest.length}명</td><td class="num">${p2(rest.reduce((s,x)=>s+x[2],0))}</td></tr>`:'')
-    + `<tr class="sum"><td>합계 ${dartLink(c.rno)}</td><td class="num">${p2(c.pct)}</td></tr>`
-    + (c.contract!=null?`<tr><td>이 중 담보 등 계약 <span class="rel">${!c.contract?'없음':c.contract>c.pct?(c.cdt===c.rdt?'한 주식에 겹친 계약 포함':'이전 보고서'):`보유분의 ${Math.round(c.contract/c.pct*100)}%`}${c.cdt!==c.rdt?` · ${c.cdt} 기준`:''}</span></td><td class="num">${p2(c.contract)}</td></tr>`:'')
-    + '</tbody></table>' + ownChart();
-  const ev = OWN.hist.map((x,i)=>({d:x[0], p:x[1], rno:x[3], why:x[4], mv:x[5], chg:i?x[1]-OWN.hist[i-1][1]:null}))
-    .filter(x=>x.chg!=null && (Math.abs(x.chg)>=0.005 || x.mv.length)).reverse();
-  if(ev.length) h += `<h3>변동 이력</h3><table class="small"><thead><tr><th>공시일</th><th>사유</th><th class="num">합계(%)</th><th class="num">변동(%p)</th><th></th></tr></thead><tbody>`
-    + ev.map((x,i)=>`<tr${i>=TOP?' hidden':''}><td>${x.d}</td><td><div class="note clamp" title="${esc(x.why)}">${esc(x.why)}</div>${x.mv.map(m=>`<div class="rel">${esc(m[0])} ${p2(m[1])} → ${p2(m[2])}</div>`).join('')}</td><td class="num">${p2(x.p)}</td><td class="num">${Math.abs(x.chg)>=0.005?pctTxt(x.chg):'—'}</td><td>${dartLink(x.rno)}</td></tr>`).join('')
-    + '</tbody></table>' + (ev.length>TOP?`<button class="more">이전 ${ev.length-TOP}건 더 보기</button>`:'');
-  if(OWN.others.length) h += `<h3>다른 주요 주주 (마지막 보고)</h3><table class="small"><tbody>`
-    + OWN.others.map(([n,d,p,rno])=>`<tr><td>${esc(n)} <span class="rel">${d}</span></td><td class="num">${p2(p)}</td><td>${dartLink(rno)}</td></tr>`).join('') + '</tbody></table>';
-  $('#hold').innerHTML = h;
-  const b = $('#hold .more'); if(b) b.onclick = () => { $('#hold').querySelectorAll('tr[hidden]').forEach(e=>e.hidden=false); b.remove(); };
-}
-// 합계 지분율(실선)과 담보 등 계약 비율(점선) 계단 차트. 점이 하나뿐이면 그리지 않는다
-function ownChart(){
-  let k = null;
-  const P = OWN.hist.map(([d,p,c])=>{ if(c!=null) k=c; return {t:+new Date(d), d, p, c:k}; });
-  if(P.length<2) return '';
-  P.push({...P[P.length-1], t:Math.max(+new Date(LAST), P[P.length-1].t), d:LAST});
-  const W=360,H=130,L=30,R=6,T=8,B=18, t0=P[0].t, t1=P[P.length-1].t||t0+1, top=Math.max(10,Math.ceil(Math.max(...P.map(x=>x.p))/10)*10);
-  const X=t=>L+(t-t0)/Math.max(1,t1-t0)*(W-L-R), Y=v=>T+(1-v/top)*(H-T-B);
-  const path=key=>{ let s='',y=null; P.forEach(x=>{ if(x[key]==null) return; s+=y==null?`M${X(x.t).toFixed(1)},${Y(x[key]).toFixed(1)}`:`H${X(x.t).toFixed(1)}V${Y(x[key]).toFixed(1)}`; y=x[key]; }); return s; };
-  const years=[]; for(let y=new Date(t0).getFullYear()+1; +new Date(`${y}-01-01`)<=t1; y++) years.push(y);
-  const ax = years.length ? years.map(y=>[+new Date(`${y}-01-01`),String(y).slice(2)+'.01','middle']) : [[t0,P[0].d.slice(2,7).replace('-','.'),'start'],[t1,String(P[P.length-1].d).slice(2,7).replace('-','.'),'end']];
-  const hasC = P.some(x=>x.c);
-  return `<h3>추이 <span style="font-weight:400"><i class="line" style="border-color:var(--ink);margin-left:6px"></i>합계${hasC?'<i class="line" style="border-color:var(--gift);border-top-style:dashed;margin-left:10px"></i>담보 등 계약':''} (%)</span></h3>
-    <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" role="img" aria-label="최대주주 측 합계 지분율과 담보 등 계약 비율 추이">`
-    + [0,top/2,top].map(v=>`<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L-5}" y="${Y(v)+3}" text-anchor="end" font-size="9" fill="var(--sub)">${v}</text>`).join('')
-    + ax.map(([t,s,a])=>`<text x="${X(t)}" y="${H-5}" text-anchor="${a}" font-size="9" fill="var(--sub)">${s}</text>`).join('')
-    + `<path d="${path('p')}" fill="none" stroke="var(--ink)" stroke-width="1.5"/>` + (hasC?`<path d="${path('c')}" fill="none" stroke="var(--gift)" stroke-width="1.5" stroke-dasharray="4 2"/>`:'')
-    + P.slice(0,-1).map((x,i)=>`<rect x="${X(x.t)}" y="${T}" width="${Math.max(2,X(P[i+1].t)-X(x.t))}" height="${H-T-B}" fill="transparent"><title>${x.d} 보고 · 합계 ${x.p.toFixed(2)}%${x.c!=null?` · 담보 등 ${x.c.toFixed(2)}%`:''}</title></rect>`).join('') + '</svg>';
+    + `<tr class="sum"><td>합계 ${dartLink(c.rno)}</td><td class="num">${p2(c.pct)}</td></tr></tbody></table>`;
 }
 
 // ── 보고자별 요약 ──

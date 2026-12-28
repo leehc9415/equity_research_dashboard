@@ -2,7 +2,7 @@
 
 viewer/data/main.js   내부자 매매(하루·사람·유형 단위 묶음), 증여·그룹 내 이전, 거래계획, 종목 정보
 viewer/data/bulk.js   외부 5% 대량보유(보고서 단위)
-viewer/cdata/<코드>.js 기업 페이지: 종가 + 그 종목의 내부자 공시 낱개 행 + 최대주주 등 지분율(현재 구성·추이)
+viewer/cdata/<코드>.js 기업 페이지: 종가 + 그 종목의 내부자 공시 낱개 행 + 최대주주 등 지분율(현재 구성)
 """
 import datetime as dt
 import json
@@ -247,11 +247,10 @@ def write_companies(viewer, meta, corps, filings, txs, plans, bulk, prices, only
     for p in plans:
         if p.get("stock_code"):
             by_code.setdefault(p["stock_code"], [])
-    own_f, own_t = {}, {}
-    for src, dst in ((filings, own_f), (txs, own_t)):
-        for r in src:
-            if r["form"] in ("BULK_G", "MAJOR"):
-                dst.setdefault(r.get("stock_code"), []).append(r)
+    own_f = {}
+    for f in filings:
+        if f["form"] in ("BULK_G", "MAJOR"):
+            own_f.setdefault(f.get("stock_code"), []).append(f)
     bulk_by = {}
     for r in bulk:
         if r[0]:
@@ -266,7 +265,7 @@ def write_companies(viewer, meta, corps, filings, txs, plans, bulk, prices, only
             meta=meta, code=code, corp=corps.get(code), prices=prices.get(code),
             rows=company_rows(rows), plans=plan_by.get(code, []),
             bcols=BCOLS, bulk=sorted(bulk_by.get(code, []), key=lambda r: r[2], reverse=True),
-            own=ownership(own_f.get(code, []), own_t.get(code, [])),
+            own=ownership(own_f.get(code, [])),
             **({"old": old} if old else {})))
     return {code: (corps.get(code) or [code])[0] for code in by_code}
 
