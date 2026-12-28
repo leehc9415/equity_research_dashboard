@@ -213,10 +213,10 @@
   "source": "ForexFactory"
  },
  "2026-12-31|US_CLAIMS.icsa": {
-  "captured": "2026-12-28T03:25:06+00:00",
-  "forecast": 189000.0,
+  "captured": "2026-12-28T23:54:05+00:00",
+  "forecast": 188000.0,
   "previous": "181K",
-  "raw": "189K",
+  "raw": "188K",
   "source": "ForexFactory"
  }
 }
