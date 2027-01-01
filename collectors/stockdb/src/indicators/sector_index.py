@@ -71,9 +71,9 @@ REIT_SECTOR = ("금융", "리츠/부동산")
 
 
 def load_se_map(con, path: Path = SE_CSV, live: Path | None = None) -> int:
-    """한국 섹터의 단일 출처 se_sector_map 을 만든다 (매번 다시 만듦). 순서대로 덮어쓴다:
-      1) 레포 CSV (2026-10-02 스탁이지 구성)
-      2) se_sector_live: 최신 스탁이지 대·중분류(stockeasy-setup-xval 스킬이 '종합 RS' 화면에서 받음).
+    """한국 섹터의 단일 출처 se_sector_map 을 만든다 (매번 다시 만듦). 앞 순서가 이긴다:
+      1) 레포 CSV: 직접 고치는 분류의 기준 (2026-10-02 스탁이지 구성에서 출발)
+      2) 레포 CSV 에 없는 종목(신규상장)만 se_sector_live: 최신 스탁이지 대·중분류(stockeasy-setup-xval 스킬이 '종합 RS' 화면에서 받음).
          PC 에서는 live CSV(데이터 폴더)가 있으면 이 테이블을 그 내용으로 바꾼다. 클라우드는 PC 가 올린
          키움 스냅샷에 든 테이블을 그대로 쓴다 → PC·클라우드가 같은 분류를 본다.
       3) 리츠·인프라·뮤추얼펀드: 분류가 없으면 REIT_SECTOR
@@ -92,8 +92,8 @@ def load_se_map(con, path: Path = SE_CSV, live: Path | None = None) -> int:
     con.execute(f"""CREATE OR REPLACE TABLE se_sector_map AS
         WITH b AS (
           SELECT coalesce(r.code, l.code) AS code, coalesce(l.name, r.name) AS name, r.wi26_l, r.wi26_m,
-                 coalesce(l.se_l, r.se_l) AS se_l, coalesce(l.se_m, r.se_m) AS se_m,
-                 CASE WHEN l.code IS NOT NULL THEN 'live' ELSE 'repo' END AS src
+                 coalesce(r.se_l, l.se_l) AS se_l, coalesce(r.se_m, l.se_m) AS se_m,
+                 CASE WHEN r.code IS NULL THEN 'live' ELSE 'repo' END AS src
           FROM _se r FULL JOIN se_sector_live l ON l.code = r.code),
         reit AS (SELECT code, arg_max(name, date) AS name FROM kiwoom_listing
                  WHERE market IN {REIT_MARKETS} GROUP BY 1)

@@ -1,10 +1,10 @@
-"""스탁이지 분류: 레포 CSV 위에 PC 의 최신(live) 분류를 덮어 se_sector_map 을 만든다 (네트워크 없이)."""
+"""스탁이지 분류: 레포 CSV 가 기준이고, 거기 없는 종목만 PC 의 최신(live) 분류로 채워 se_sector_map 을 만든다 (네트워크 없이)."""
 import duckdb
 
 from src.indicators.sector_index import load_se_map
 
 
-def test_live_overrides_and_adds(tmp_path):
+def test_repo_wins_and_live_adds_new(tmp_path):
     repo = tmp_path / "repo.csv"
     repo.write_text("code,name,wi26_l,wi26_m,se_l,se_m\n"
                     "005930,삼성전자,IT,반도체,반도체,메모리\n"
@@ -12,12 +12,12 @@ def test_live_overrides_and_adds(tmp_path):
     live = tmp_path / "live.csv"
     live.write_text("code,name,se_l,se_m,date\n"
                     "471800,에이엘로봇,기계,로봇/자동화,2026-12-11\n"      # 신규상장 → 추가
-                    "000020,동화약품,바이오,바이오시밀러,2026-12-11\n", encoding="utf-8")   # 재분류 → live 가 이김
+                    "000020,동화약품,바이오,바이오시밀러,2026-12-11\n", encoding="utf-8")   # 재분류 → 레포 CSV 가 이김
     con = duckdb.connect()
     assert load_se_map(con, repo, live) == 3
     got = {r[0]: r[1:] for r in con.execute("SELECT code, name, se_l, se_m, src FROM se_sector_map").fetchall()}
     assert got == {"005930": ("삼성전자", "반도체", "메모리", "repo"),
-                   "000020": ("동화약품", "바이오", "바이오시밀러", "live"),
+                   "000020": ("동화약품", "바이오", "제약", "repo"),
                    "471800": ("에이엘로봇", "기계", "로봇/자동화", "live")}
 
 
