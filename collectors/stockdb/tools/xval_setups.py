@@ -160,7 +160,7 @@ def evaluate(con, day: str) -> dict:
         if not listed_new or t >= 250:
             why["ipo"] = ["상장 1년 초과 또는 DB 이전 상장"]
         else:
-            why["ipo"] = [] if S._ipo(o[0], c, l, t) else ["첫날 시가 −10% 이탈 후 아래에서 시가 −7~0% 도달 조건 불충족"]
+            why["ipo"] = [] if S._ipo(o[0], c, l, t, v) else ["첫날 시가 −15~0%·거래량 ≤20일 평균 0.6배·등락 ±4% 조건 불충족"]
         info["why"] = why
         pre = {s_: int(not why[s_]) for s_ in MAP.values()}  # 유동성 기준 적용 전 통과 여부
         for s_, (cap, vmin, *rest) in S.LIQ.items():  # 셋업 정의의 유동성 기준 (시총, 20일 대금, 당일 대금)
