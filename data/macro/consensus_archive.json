@@ -215,7 +215,7 @@
  "2026-12-31|US_CLAIMS.icsa": {
   "actual": 188000.0,
   "actualCaptured": "2027-01-02",
-  "captured": "2027-01-01T21:48:06+00:00",
+  "captured": "2027-01-02T01:18:19+00:00",
   "forecast": 188000.0,
   "previous": "181K",
   "raw": "188K",
